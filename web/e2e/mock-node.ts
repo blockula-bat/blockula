@@ -54,6 +54,14 @@ export interface NameInfo { status?: "active" | "grace" | "available"; registere
 
 type Json = Record<string, unknown>;
 
+/** `/api/ghost` where Ghost Mode is built in and not activated. */
+export const GHOST_INACTIVE: Json = {
+  active: false, paused: false, paused_from: null, pause_votes: 0, pause_threshold: 1,
+  pool: "0", pool_cap: "0", frontier_size: 0, nullifiers: 0,
+  canonical_fee: "4000000", canonical_fee_new_account: "104000000", verify_fee: "1000000", fee_grid: "1000000",
+  anchor_window: 100, circuit_id: 1, instance: "ab".repeat(32), root: "cd".repeat(32), recent_roots: [],
+};
+
 const FAUCET = addressOf("fa".repeat(32));
 /** Opening an account burns this from its first payer (`account_creation_fee`, 0.1 FANG). */
 const CREATION_FEE = 100_000_000n;
@@ -105,6 +113,12 @@ export class MockNode {
   genesisHash: string;
   /** Extra /api/status fields (e.g. a v1 node's address_prefix). */
   statusExtra: Record<string, unknown> = {};
+  /**
+   * What `/api/ghost` serves: by default what every node of this release answers on a chain whose
+   * governance hasn't activated Ghost Mode (node/src/ghost.rs: built in, off). `null`: 404, as
+   * from a node without the endpoint.
+   */
+  ghost: Json | null = GHOST_INACTIVE;
   /** What `/api/genesis` serves (null: 404, as from a node that doesn't serve it). */
   genesis: Record<string, unknown> | null = null;
   faucet = true;
@@ -886,6 +900,7 @@ export class MockNode {
     try {
       let m: RegExpMatchArray | null;
       if (req.method() === "GET" && path === "/status") return reply(200, this.status());
+      if (req.method() === "GET" && path === "/ghost") return this.ghost ? reply(200, this.ghost) : reply(404, { error: "not found" });
       if (req.method() === "GET" && path === "/genesis") return this.genesis ? reply(200, this.genesis) : reply(404, { error: "no genesis here" });
       if (req.method() === "GET" && (m = path.match(/^\/account\/([^/]+)\/txs$/))) return reply(200, this.accountTxs(m[1], new URL(req.url()).searchParams));
       if (req.method() === "GET" && (m = path.match(/^\/account\/(.+)$/))) {

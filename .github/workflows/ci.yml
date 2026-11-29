@@ -105,11 +105,21 @@ jobs:
           workspaces: |
             node
             node/vm
+            node/ghost-wasm
       # Hybrid X25519 + ML-KEM-768 p2p handshake (vendored commonware-stream, docs/PQ-TRANSPORT.md).
       - run: cargo test --release --locked --manifest-path node/Cargo.toml -p commonware-stream
       - run: bash node/vendor/commonware-stream/verify-vendor.sh
       # Ghost Mode core (disabled at genesis, docs/GHOST-MODE.md).
       - run: cargo test --release --locked --manifest-path node/ghost/Cargo.toml
+      # The prover wallets load (sdk-ts/src/ghost-wasm, served to browsers by @blockula/sdk/ghost) is
+      # what node/ghost-wasm builds to here, byte for byte: this x86_64 Linux build is the
+      # reference (another host's rustc orders the same code differently). The glue generator is
+      # wasm-bindgen-cli's release binary at the exact version node/ghost-wasm/Cargo.toml pins,
+      # by checksum (scripts/install-wasm-bindgen.sh; scripts/check-pins.sh holds the two together).
+      - name: Install wasm-bindgen-cli (checksum-pinned, scripts/install-wasm-bindgen.sh)
+        run: scripts/install-wasm-bindgen.sh "$HOME/.local/bin" && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Ghost Mode prover for wallets rebuilds byte for byte (scripts/build-ghost-wasm.sh --check)
+        run: rustup target add wasm32-unknown-unknown && scripts/build-ghost-wasm.sh --check
       # The programs engine (protocol v2, docs/PROGRAMS.md, node/vm/README.md), then again with the
       # wasmi 0.38 differential oracle running every test beside soroban-wasmi (`ref038`: every
       # receipt but its fuel must agree).
@@ -148,6 +158,21 @@ jobs:
       - run: npm run build -w @blockula/sdk && npm run build -w @blockula/mcp
       - name: 4 validators + full node + SDK e2e + CLI
         run: bash scripts/local-testnet.sh
+      # Ghost Mode, live (docs/GHOST-MODE.md section 8; not audited, off on every public chain): each
+      # client shields, sends privately and unshields against its own `blockula dev --ghost` chain
+      # in a temporary home, one after another, with real proofs. The SDK and the MCP prove in
+      # WebAssembly under Node.js, the CLI natively, and the wallet in a Web Worker in Chromium
+      # (web/e2e/ghost.spec.ts, the binary's own /wallet/). Ports: 7272, 7171 and 7373.
+      - name: Ghost Mode e2e (SDK, MCP, CLI on blockula dev --ghost)
+        env:
+          BLOCKULA_BIN: ${{ github.workspace }}/node/target/release/blockula
+          GHOST_E2E_PORT: "7272"
+        run: |
+          npm run test:ghost -w @blockula/sdk
+          npm run test:ghost -w @blockula/mcp
+          BIN="$BLOCKULA_BIN" PORT=7171 bash scripts/ghost-e2e.sh
+      - name: Ghost Mode wallet e2e (proofs in a Web Worker, Playwright)
+        run: E2E_GHOST=only npm run test:e2e -w @blockula/web
       # The programs SDK e2e (docs/PROGRAMS-V0.md §8.4, WBS S7b): the SDK uploads, creates, calls and views real guests
       # against `blockula dev --programs` (a temporary home), and the v1 SDK e2e runs there too, where its refusals depend
       # on v2 being scheduled. The local testnet above is a v1 chain, where `test:programs` would skip: with

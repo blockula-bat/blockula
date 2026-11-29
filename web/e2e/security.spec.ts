@@ -21,7 +21,9 @@ test("every page gets a strict, nonce-based CSP and the security headers", async
     const csp = directives(h["content-security-policy"]);
     const nonce = csp["script-src"].find((s) => s.startsWith("'nonce-"));
     expect(nonce, path).toBeTruthy();
-    expect(csp["script-src"]).toEqual(["'self'", nonce, "'strict-dynamic'"]);
+    // 'wasm-unsafe-eval' is WebAssembly only (the Ghost Mode prover's worker): never 'unsafe-eval'.
+    expect(csp["script-src"]).toEqual(["'self'", nonce, "'strict-dynamic'", "'wasm-unsafe-eval'"]);
+    expect(csp["worker-src"]).toEqual(["'self'"]);
     expect(csp["style-src"]).toEqual(["'self'", nonce]);
     expect(csp["default-src"]).toEqual(["'self'"]);
     expect(csp["img-src"]).toEqual(["'self'", "data:"]);

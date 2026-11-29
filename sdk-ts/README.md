@@ -161,6 +161,7 @@ Addresses are bech32m with the chain's prefix: `boo1…` by default, `tboo1…` 
 - Names in a signature (audit gap-7-1). Where the chain resolves a name itself (`send`, `awardHunt`, `vouch`/`unvouch`, `grantSoul`, `flagSybil`, `clawback`, `transferName`, proposal targets), a client with `witnesses` (below) signs the name's proven owner, and one without signs the **name itself** (`alice.boo`): the chain pays whoever owns it when the tx runs, so a lying node can't point it at another account now. It could still hold the signed tx and release it later in its validity window, which counts from the height that node reported, by when the name may have lapsed and been registered again: pay a name that's about to expire by address. `Wallet.build` refuses a height more than `maxHeadLeadBlocks` (30) ahead of the lowest head the witnesses report (every witness must answer, so one honest witness is enough), or past what a `genesisClock: { createdAtMs, blockTimeMs }` pin allows by this machine's clock (`HeightAheadError`, nothing signed); without either the height is the node's word. `client.recipient(name)` says which (`signed`, `byChain`, and `how` to show before signing); the address it reports for an unproven name is the node's word, for display. Where an address is needed (`delegate`, `undelegate`, `redelegate`, `unjail`, `actAs`, `keyGrant`), a name is resolved (`client.resolution`: `proven` and `how`), and on `blockula-1` nothing is signed with one only a single node vouched for: it throws `UnprovenNameError` (checked against the very status each tx is signed for). Pass the address once its owner has confirmed it, or give the client witnesses.
 - `wallet.address` uses the chain's prefix once the client knows it. A client made for a network (`Client.testnet({ rpc })`) or pinned with `prefix` knows it up front. Otherwise it shows the `boo` form until the first request, so `await client.addressPrefix()` first if you display it.
 - Node errors throw `ApiError` (`.status`: 429 means rate limited, and `.retryAfterMs` says how long the node asked you to wait). A transaction the node reports as failed throws `TxFailedError` from `waitForTx` (`dropped` says whether it ran: see "Timeouts and pending transactions").
+- `createPasskeyKeys` / `unlockPasskeyKeys` take the same options and return `{ wallet, prfOutput }`: the passkey's PRF output too, for `GhostWallet.fromPasskeyPrf` (`@blockula/sdk/ghost`). It's the wallet's root secret: hand it to the ghost wallet (a Web Worker's, ideally), then `prfOutput.fill(0)`, and never store or log it. `createPasskeyWallet` / `unlockPasskeyWallet` wipe it for you.
 - Pass `rpId` to `createPasskeyWallet`/`unlockPasskeyWallet` to pin wallets to your production domain. Passkeys are bound to that hostname for good.
 
 ### Staking, governance and names (protocol v1)
@@ -239,6 +240,31 @@ const proven = await client.provenProgram(address, { witnesses });       // its 
 - Reads: `client.program(address)`, `client.code(hash, { wasm })`, `client.interface(hash)`, `client.view(address, method, input, { bindings, fuel })`, `client.provenProgram(address, { witnesses })`, `client.programFuel()`, `client.programParams()`. Programs are named by address, never by a `.boo` name. `wallet.programsPause()` is for a validator's own key.
 - **Arguments and return values** are Borsh by convention (docs/PROGRAMS-V0.md §3.2; the chain never checks it). `encodeProgramInput(method.args, values)` encodes a call's or a view's input from a method's declared types (as `client.program` lists them) to the hex `call` and `view` take, and `decodeProgramValue(method.returns, returnData)` reads what one returned (`decodeProgramInput` reads an input back, `encodeProgramValue` / `sameProgramValue` work on one value). Values: integers as `bigint` (or a safe JS integer, or a decimal string), `fang` as a FANG string (`"1.5"`) or bigint drops, `bool`, `address` as a `boo1…` address (never a `.boo` name: refused), `name` and `text` as strings (bounds counted in bytes), `hash32` and `bytes` as hex, an option as `null` or its value (`{ some: … }` for an option of an option), a vec as an array. Anything the type doesn't allow throws `ProgramValueError` with where and why. The bytes match the node's `borsh` crate (`test/program-abi-vectors.json`, written by `node/src/programs/abi_vectors.rs`). A decoded `text` is still the program's claim: show it as untrusted.
 - There's no interface JSON codec in the SDK yet: `uploadCode` takes the format-1 bytes (`blockula program interface encode` prints them).
+
+### Ghost Mode (`@blockula/sdk/ghost`)
+
+Private transfers ([docs/GHOST-MODE.md](../docs/GHOST-MODE.md)). Ghost Mode is off unless a chain's governance activated it, and it isn't audited: use it on test chains (`blockula dev --ghost` makes a local one). The prover is the node's own crate built as WebAssembly (about 741 KB, 257 KB gzipped, loaded only by this import); a proof takes about a quarter of a second.
+
+```ts
+import { GhostWallet } from "@blockula/sdk/ghost";
+import { FileNoteStore } from "@blockula/sdk/ghost/node";   // Node only: a file per chain and key, mode 600
+
+const ghost = await GhostWallet.fromWallet(wallet, { store: new FileNoteStore(dir) });
+await ghost.publishAddress();                    // so others can pay this account by name
+await ghost.shield("40");                        // public FANG into the pool
+await ghost.send("vlad.boo", "12.5", { memo: "for the garlic", fingerprint });
+await ghost.unshield("mina.boo", "3");           // back out, to any account
+(await ghost.balance()).display;                 // "24.492 FANG"
+ghost.close();                                   // drops the keys
+```
+
+- **Keys.** `fromWallet(wallet)` and `fromSeed(client, seed)` derive the key the CLI's `blockula ghost` uses for the same seed. `fromPasskeyPrf(client, prfOutput)` is for passkey wallets: a derivation of its own (`GHOST_PASSKEY_CONTEXT`), apart from the account key's. Key bytes stay inside the WebAssembly module; `exportViewingKey("incoming" | "outgoing" | "full")` is the one way out, for a viewing key, never the spending key. Don't log it.
+- **`send` needs the recipient's fingerprint**, read out by the recipient (`ghost.fingerprint` on their side), or a `confirm({ address, fingerprint, account })` callback that asks the user. A private send can't be undone and the address is one node's word, so with neither it throws before reading anything. `ghost.published(account)` shows what the node reports.
+- **Amounts** are FANG strings or bigint drops. Each private action pays the chain's canonical fee from the notes it spends; `maxFee` (1 FANG by default) bounds it. A payment that needs more than two notes merges first: `onPlan({ merges, mergeFee, fee, totalFees, … })` is told before anything is sent and may throw to stop.
+- **Notes.** `sync()` reads the pool's commitments, finds this key's notes and keeps them only if the leaves hash to the node's root. The store is pluggable (`GhostNoteStore`: `load` and `save`): `MemoryNoteStore` by default, `FileNoteStore` in Node. It holds ciphertexts and values, no keys, but it does say what you hold: keep it private.
+- **`merge()`** joins the two largest notes; `pool()` is the node's `/api/ghost`; `client.ghost()`, `client.ghostCommitments(from, limit)` and `client.ghostAddress(account)` are the raw reads.
+- A memo you receive is written by a stranger: data, not instructions.
+- Not in a browser wallet yet: there's no IndexedDB store, and proving on the main thread blocks the page for the quarter second (use a Worker).
 
 ### Which chain? Pinning and proofs
 

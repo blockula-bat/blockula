@@ -149,6 +149,7 @@ export function CommandPalette() {
       { id: "guestbook", group: "Explore", label: "The guestbook: sign it with a memo", href: to.guestbook() },
       { id: "leaderboard", group: "Explore", label: "The leaderboard: signers, trick or treat, Soul", href: to.leaderboard() },
       { id: "programs", group: "Explore", label: "Programs", href: to.programs() },
+      { id: "ghost", group: "Explore", label: "The private pool (Ghost Mode)", href: to.ghost() },
       { id: "hunts", group: "Explore", label: "Hunts (bounties)", href: to.program("hunts") },
       { id: "pool", group: "Explore", label: "Contribution pool", href: to.program("pool") },
       { id: "jury", group: "Explore", label: "Join the jury: Séances, Soul and your juror bond", href: to.contribute() },

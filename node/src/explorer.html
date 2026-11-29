@@ -426,24 +426,28 @@ const views = {
     // and failed, so its fee was charged; that's final. Anything else (`dropped: true`, or an older
     // node that doesn't say) was dropped unrun: nothing was charged, but it isn't dead, since
     // another node may still include it, so it must not be re-sent yet (audit review-fix-clients-2).
-    if (t.status === "failed" && !t.from) {
+    if (t.status === "failed" && !t.from && !t.kind) {
       const at = /^\d+$/.test(String(t.height ?? "")) ? Number(t.height) : null;
       if (t.dropped === false) {
         return card(`<span class="eyebrow">Transaction</span><div class="summary">This transaction failed</div><span class="pill failed">failed</span><p>${esc(t.error || "")}</p><p class="dim">It failed in ${at !== null ? `<a href="#/block/${at}">block #${at}</a>` : "a block"}: its fee was charged, and nothing else happened. That's final.</p>`);
       }
       return card(`<span class="eyebrow">Transaction</span><div class="summary">Dropped without running, not final</div><span class="pill pending">dropped</span><p>${esc(t.error || "")}</p><p class="dim">It was dropped from this node's mempool without running${at !== null ? ` around block #${at}` : ""}: nothing was charged, but another node may still include it until its valid_until, so don't send it again before then.</p>`);
     }
+    // 👻 Ghost Mode's unsigned transactions (a private transfer, an unshield) have no sender on
+    // chain: a proof authorizes them. Say so, and never fill in a party or an amount the chain hides.
+    const hidden = !t.from && (t.kind === "private_transfer" || t.kind === "unshield");
+    const priv = hidden || t.kind === "shield";
     return `<div class="stack">
-      ${card(`<span class="eyebrow">Transaction</span><div class="summary">${esc(t.summary)}</div>
+      ${card(`<span class="eyebrow">${priv ? "Private transaction" : "Transaction"}</span><div class="summary">${esc(t.summary)}</div>
         <span class="pill ${t.status}">${term("finalized", t.status)}</span> ${t.height ? `<span class="dim">in <a href="#/block/${t.height}">block #${t.height}</a></span>` : ""}
         ${t.error ? `<p class="err">The action failed: ${esc(t.error)}. The fee was still charged.</p>` : ""}
         ${t.memo ? `<p><i>“${esc(t.memo)}”</i></p>` : ""}`)}
       ${card(`<dl>
-        <dt>From</dt><dd>${who(t.from)}</dd>
-        ${t.to ? `<dt>To</dt><dd>${who(t.to)}</dd>` : ""}
-        ${t.amount_display ? `<dt>Amount</dt><dd>${esc(t.amount_display)}</dd>` : ""}
+        <dt>From</dt><dd>${hidden ? '<span class="dim">hidden: the Ghost Mode pool</span>' : who(t.from)}</dd>
+        ${t.to ? `<dt>To</dt><dd>${who(t.to)}</dd>` : t.kind === "private_transfer" ? '<dt>To</dt><dd><span class="dim">hidden</span></dd>' : ""}
+        ${t.amount_display ? `<dt>Amount</dt><dd>${esc(t.amount_display)}</dd>` : t.kind === "private_transfer" ? '<dt>Amount</dt><dd><span class="dim">hidden</span></dd>' : ""}
         <dt>${term("fee")}</dt><dd>${esc(t.fee_display)} <span class="dim">(burned)</span></dd>
-        <dt>${term("nonce")}</dt><dd>${t.nonce}</dd>
+        ${hidden ? "" : `<dt>${term("nonce")}</dt><dd>${t.nonce}</dd>`}
         <dt>${term("signature")}</dt><dd>${esc(t.signature_scheme)} · ${t.size_bytes.toLocaleString()} byte transaction</dd>
         <dt>${term("hash", "transaction id")}</dt><dd class="mono">${esc(t.id)}</dd>
       </dl>

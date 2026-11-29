@@ -44,7 +44,10 @@ export function contentSecurityPolicy(nonce: string, opts: { custom?: string | n
   const connect = ["'self'", ...nodeOrigins(), ...(opts.custom ? [opts.custom] : [])];
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${opts.dev ? " 'unsafe-eval'" : ""}`,
+    // 'wasm-unsafe-eval' lets WebAssembly compile (the Ghost Mode prover, lib/ghost/worker.ts), and nothing else: no JavaScript eval.
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${opts.dev ? " 'unsafe-eval'" : ""}`,
+    // The prover runs in a Web Worker started from this origin's own files.
+    "worker-src 'self'",
     opts.dev ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
     "font-src 'self'",
     "img-src 'self' data:",

@@ -1,10 +1,11 @@
 "use client";
 
 import { isAddress, Wallet } from "@blockula/sdk";
-import { createPasskeyWallet, unlockPasskeyWallet } from "@blockula/sdk/passkey";
+import { createPasskeyKeys, unlockPasskeyKeys } from "@blockula/sdk/passkey";
 import type { PinnedClient } from "./chain";
 import { localKeysAllowed, RP_ID, rpIdProblem } from "./config";
 import { CHECK_CANCELLED } from "./errors";
+import { offerPasskeyPrf } from "./ghost/keyring";
 import { b64url, fromB64url, type Hint } from "./session";
 import type { AccountView, KeyAccounts } from "./types";
 
@@ -39,14 +40,27 @@ export function passkeyProblem(): "insecure" | "ip" | "unsupported" | null {
   return null;
 }
 
+/**
+ * The passkey's PRF output also derives the wallet's Ghost Mode key (private FANG), which the
+ * account wallet can't: `GhostWallet.fromPasskeyPrf`, never `fromWallet` (they give different
+ * keys). So it's offered to the ghost worker's hand-off (lib/ghost/keyring.ts), which keeps it in
+ * memory until the worker takes it or the chain turns out to have no Ghost Mode, and this copy is wiped.
+ */
+function handOver(wallet: Wallet, prf: Uint8Array) {
+  offerPasskeyPrf(wallet.keyId, prf);
+  prf.fill(0);
+}
+
 export async function createPasskey(client: PinnedClient, username: string) {
-  const wallet = await createPasskeyWallet({ username, client, rpName: "Blockula Wallet", rpId: walletRpId() });
+  const { wallet, prfOutput } = await createPasskeyKeys({ username, client, rpName: "Blockula Wallet", rpId: walletRpId() });
+  handOver(wallet, prfOutput);
   const credentialId = wallet.credentialId ? b64url(wallet.credentialId) : undefined;
   return { wallet, hint: { v: 1, kind: "passkey", credentialId, keyId: wallet.keyId } satisfies Hint };
 }
 
 export async function unlockPasskey(client: PinnedClient, credentialId?: string) {
-  const wallet = await unlockPasskeyWallet({ client, rpId: walletRpId(), credentialId: credentialId ? fromB64url(credentialId) : undefined });
+  const { wallet, prfOutput } = await unlockPasskeyKeys({ client, rpId: walletRpId(), credentialId: credentialId ? fromB64url(credentialId) : undefined });
+  handOver(wallet, prfOutput);
   return { wallet, credentialId: wallet.credentialId ? b64url(wallet.credentialId) : credentialId };
 }
 
@@ -72,6 +86,16 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.e
  * produces that output. Returns the re-derived wallet, which signs the spend.
  */
 export async function reverifyPasskey(wallet: Wallet, hint: Hint): Promise<Wallet> {
+  const { wallet: fresh, prf } = await reverifyPasskeyKeys(wallet, hint);
+  prf.fill(0);
+  return fresh;
+}
+
+/**
+ * `reverifyPasskey`, with the PRF output of that fresh answer: what a private (Ghost Mode) spend
+ * hands to the ghost worker, which derives the keys again from it. The caller transfers or wipes it.
+ */
+export async function reverifyPasskeyKeys(wallet: Wallet, hint: Hint): Promise<{ wallet: Wallet; prf: Uint8Array }> {
   const id = wallet.credentialId ?? (hint.credentialId ? fromB64url(hint.credentialId) : undefined);
   let cred: PublicKeyCredential | null;
   try {
@@ -98,7 +122,7 @@ export async function reverifyPasskey(wallet: Wallet, hint: Hint): Promise<Walle
   const fresh = Wallet.fromPasskeyPrf(new Uint8Array(prf), wallet.client);
   if (fresh.keyId !== wallet.keyId) throw new PasskeyCheckError("That passkey doesn't open this wallet, so nothing was signed.");
   fresh.credentialId = new Uint8Array(cred.rawId);
-  return fresh;
+  return { wallet: fresh, prf: new Uint8Array(prf) };
 }
 
 export function createLocalKey(client: PinnedClient) {

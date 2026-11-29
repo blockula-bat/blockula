@@ -18,11 +18,18 @@ for (const route of ["tx", "account", "block", "name", "boo", "program", "progra
   }
 }
 // Add to Home Screen: the manifest (app/manifest.ts; the node renames it for its chain) and its icons.
-for (const file of ["boos/index.html", "guestbook/index.html", "leaderboard/index.html", "x/index.html", "shared/index.html", "shared/review/index.html", "blackjack/index.html", "blackjack/embed/index.html", "blackjack/share/index.html", "blackjack/poster.png", "terms/index.html", "privacy/index.html", "manifest.webmanifest", "apple-icon.png", "icon-192.png", "icon-512.png"]) {
+for (const file of ["boos/index.html", "guestbook/index.html", "leaderboard/index.html", "x/index.html", "shared/index.html", "shared/review/index.html", "blackjack/index.html", "blackjack/embed/index.html", "blackjack/share/index.html", "blackjack/poster.png", "private/index.html", "ghost/index.html", "terms/index.html", "privacy/index.html", "manifest.webmanifest", "apple-icon.png", "icon-192.png", "icon-512.png"]) {
   if (!existsSync(join(out, file))) {
     console.error(`web/out/${file} is missing from the export.`);
     process.exit(1);
   }
+}
+// 👻 Ghost Mode (web/lib/ghost): the page's worker loads the prover as a file of this origin, so
+// the export must carry the committed .wasm (sdk-ts/src/ghost-wasm) and the worker's own script.
+const media = join(out, "_next/static/media");
+if (!existsSync(media) || !readdirSync(media).some((f) => /^blockula_ghost_wasm_bg\..*\.wasm$/.test(f))) {
+  console.error("web/out has no Ghost Mode prover (.wasm): the wallet's worker (web/lib/ghost/worker.ts) wasn't bundled with @blockula/sdk/ghost.");
+  process.exit(1);
 }
 let files = 0;
 let bytes = 0;

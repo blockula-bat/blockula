@@ -12,6 +12,7 @@ import { Copy, ErrorNote, ExplorerLink, Spinner, Tip } from "@/components/ui";
 import { BLOCKS_PER_DAY, DEFAULT_NETWORK, explorer, NETWORK, walletUrl } from "@/lib/config";
 import { friendly } from "@/lib/errors";
 import { blocksToHuman, keyCode } from "@/lib/format";
+import { useGhost } from "@/lib/ghost/context";
 import { SAFETY } from "@/lib/onboarding-copy";
 import { deviceLink } from "@/lib/paylink";
 import { KIT_LABEL } from "@/lib/recovery";
@@ -307,6 +308,7 @@ function AddAgent() {
     limitOk = false;
   }
   const valid = grant !== null && limitOk && Number.isInteger(nDays) && nDays > 0 && nDays <= 365;
+  const ghostLive = useGhost().state === "live";
   // The agent is told the account's address, the wallet's own (not a node's answer): on mainnet an
   // agent won't act for a name only one node vouched for (the SDK's actAs refuses it, the MCP's
   // use_account asks to confirm the address), so the name is only a label (review-r3-clients-4).
@@ -352,6 +354,8 @@ SDK:  await wallet.actAs("${me}");
       <h2>Give an agent a budget</h2>
       <p className="dim">
         Let an AI agent pay for things without handing over your wallet. It gets its own key, {daily ? "a daily limit" : `a limit per ${per}`} and an expiry date, and can only send FANG.
+        {/* Where the chain has private transfers: a budget is public FANG only, never a path to private funds. */}
+        {ghostLive && <span data-testid="agent-no-private"> It can&apos;t make FANG private or spend private FANG.</span>}
       </p>
       <p className="onb-warn" data-testid="agent-warning">{SAFETY.agentResponsibility}</p>
       <ol className="steps">

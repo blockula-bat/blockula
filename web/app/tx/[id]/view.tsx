@@ -11,7 +11,8 @@ import { ProgramReceipt } from "@/components/explorer/ProgramReceipt";
 import { Copy } from "@/components/ui";
 import { BASE_PATH, nodeExplorer } from "@/lib/config";
 import { plural } from "@/lib/format";
-import { amountLeaves, deltaFor, effectsOf, formatDrops, fromMySide, parseDrops, plainDrops, showsAccount, type LedgerCtx } from "@/lib/explorer/ledger";
+import "@/app/ghost.css";
+import { amountLeaves, deltaFor, effectsOf, formatDrops, fromMySide, GHOST_KINDS, isUnsignedGhost, parseDrops, plainDrops, showsAccount, type LedgerCtx } from "@/lib/explorer/ledger";
 import { signedAction } from "@/lib/explorer/inert";
 import { type NodeError, useNode } from "@/lib/explorer/node";
 import { to } from "@/lib/explorer/routes";
@@ -34,8 +35,8 @@ export default function TxPage() {
   // A failure answered without the tx: `dropped: false` ran in a block and failed (its fee was
   // charged); a drop (or an older node that doesn't say) ran nowhere, and its height is where this
   // node dropped it, not a block it ran in (audit review-fix-clients-2, main13-render-3).
-  const dropped = !!t && t.status === "failed" && (t.dropped ?? !t.from);
-  const ranUnseen = !!t && t.status === "failed" && t.dropped === false && !t.from;
+  const dropped = !!t && t.status === "failed" && (t.dropped ?? (!t.from && !t.kind));
+  const ranUnseen = !!t && t.status === "failed" && t.dropped === false && !t.from && !t.kind;
   const settled = !!t && t.status !== "pending" && !dropped;
   // Pending, then gone: the node forgot it (a restart empties the mempool). Say so and stop asking.
   const lost = !!t && t.status === "pending" && (tx.error as NodeError | null)?.status === 404;
@@ -83,13 +84,17 @@ export default function TxPage() {
         ? mine?.direction === "in" ? 1n : 0n
         : amountLeaves(kind) && mine?.direction === "out" ? -1n : amountLeaves(kind) && mine?.direction === "in" ? 1n : 0n;
   const heroNote = kind === "vote" ? "locked by the vote, not spent" : kind === "claim_distribution" ? "claimed" : null;
+  // Ghost Mode's unsigned transactions (a private transfer, an unshield): a proof authorizes them, no key signs.
+  const proven = isUnsignedGhost(kind) && !t.from;
 
   // The lifecycle, step by step.
   const steps: { step: string; what: ReactNode; when?: string; state: "done" | "now" | "todo" | "bad" }[] = [
     {
-      step: "Signed",
+      step: proven ? "Proven" : "Signed",
       state: "done",
-      what: dropped ? (
+      what: proven ? (
+        "by a zero-knowledge proof made on the sender's device: no key signed it, and it names no sender"
+      ) : dropped ? (
         "by a key"
       ) : signer ? (
         <>
@@ -98,7 +103,7 @@ export default function TxPage() {
       ) : (
         "with ML-DSA-65"
       ),
-      when: t.nonce != null ? `nonce ${t.nonce}` : undefined,
+      when: t.nonce != null && !proven ? `nonce ${t.nonce}` : undefined,
     },
     {
       step: "Broadcast",
@@ -171,7 +176,7 @@ export default function TxPage() {
         <span className="eyebrow">{dropped ? "Dropped, not final" : lost ? "Lost track of it" : t.status === "pending" ? "On its way" : t.status === "failed" ? "Included, but failed" : "Receipt"}</span>
         <p className="headline">{fromMySide(t.summary, me)}</p>
         {/* What was signed, rendered here from the action itself: the node's summary isn't signed (audit gap-7-6). */}
-        {t.action && <p className="dim small m0 wrap-any" data-testid="receipt-signs">Signed: {describeAction(t.action)}</p>}
+        {t.action && <p className="dim small m0 wrap-any" data-testid="receipt-signs">{proven ? "Proven" : "Signed"}: {describeAction(t.action)}</p>}
         {/* The amount moved, signed from your side when it's yours; fees are itemized below. */}
         {!dropped && (t.amount || awarded != null) && (
           <div className="amount-hero" data-testid="amount-hero">
@@ -183,6 +188,7 @@ export default function TxPage() {
         <div className="row-gap">
           {/* A drop isn't a failure that ran: not final, and nothing was charged (audit review-r4-wallet-2). */}
           {dropped ? <StatusPill status="pending">dropped</StatusPill> : <StatusPill status={t.status} />}
+          {GHOST_KINDS.has(kind) && kind !== "ghost_pause" && <span className="chip" data-testid="ghost-private">👻 private</span>}
           {t.height != null && !dropped && <span className="dim small">in block #{t.height.toLocaleString("en-US")}</span>}
           {t.memo && <span className="ledger-memo">“{t.memo}”</span>}
           <ReceiptTools summary={fromMySide(t.summary, me)} />
@@ -242,6 +248,9 @@ export default function TxPage() {
           {status.data?.chain_id ?? "Blockula"} · {typeof window === "undefined" ? "" : `${window.location.origin}${BASE_PATH}${to.tx(t.id)}`} · printed {new Date(now).toLocaleString()}
         </p>
       </section>
+
+      {/* A Ghost Mode transaction: what's hidden and what's public, in a line each. */}
+      {!dropped && <GhostNote t={t} kind={kind} />}
 
       {/* A program transaction's receipt: what the chain did, then (apart, marked) what the programs said. */}
       {!dropped && <ProgramReceipt t={t} />}
@@ -305,7 +314,7 @@ export default function TxPage() {
                 </dd>
               </>
             )}
-            {t.nonce != null && (
+            {t.nonce != null && !proven && (
               <>
                 <dt>
                   <Term k="nonce" />
@@ -315,9 +324,7 @@ export default function TxPage() {
             )}
             {t.size_bytes != null && (
               <>
-                <dt>
-                  <Term k="signature">Signature</Term>
-                </dt>
+                <dt>{proven ? "Authorized by" : <Term k="signature">Signature</Term>}</dt>
                 <dd>
                   {t.signature_scheme ?? "ML-DSA-65"} · {t.size_bytes.toLocaleString("en-US")} byte transaction
                 </dd>
@@ -332,7 +339,7 @@ export default function TxPage() {
           </dl>
           {t.action && (
             <details className="raw mt-16">
-              <summary>What was signed, exactly</summary>
+              <summary>{proven ? "What it carries, exactly" : "What was signed, exactly"}</summary>
               <pre>{signedAction(t.action)}</pre>
             </details>
           )}
@@ -351,6 +358,40 @@ export default function TxPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+/**
+ * What a Ghost Mode transaction hides and what it shows. Only what the chain makes public is
+ * stated: a shield's amount and sender, an unshield's amount and recipient, and for a private
+ * transfer nothing but that it happened and its fee. No party or amount is ever made up.
+ */
+function GhostNote({ t, kind }: { t: TxDetail; kind: string }) {
+  if (!GHOST_KINDS.has(kind)) return null;
+  const words: Record<string, { hidden: string; shown: string }> = {
+    shield: { hidden: "what becomes of it afterwards: who it's sent to, and when", shown: "the account that made it private, and how much" },
+    private_transfer: { hidden: "who sent it, who received it, and how much", shown: "that it happened, its fee, and that the pool gained two notes" },
+    unshield: { hidden: "whose private FANG it was", shown: "how much left the pool, and the account that received it" },
+    set_ghost_address: { hidden: "nothing: it moves no FANG", shown: "that this account can now be paid privately, and its private address" },
+    ghost_pause: { hidden: "nothing: it moves no FANG", shown: "a validator's vote to pause private transfers" },
+  };
+  const w = words[kind];
+  const outputs = (t.action?.bundle as { commitments?: unknown[] } | undefined)?.commitments?.length;
+  return (
+    <Section title="👻 A private transaction" aside={<Link className="small" href={to.ghost()}>The private pool →</Link>}>
+      <dl className="details" data-testid="ghost-note">
+        <dt>Hidden</dt>
+        <dd>{w.hidden}</dd>
+        <dt>Public</dt>
+        <dd>{w.shown}</dd>
+        {outputs != null && (
+          <>
+            <dt>Notes added</dt>
+            <dd>{outputs} <span className="dim small">(encrypted; only their owners can read them)</span></dd>
+          </>
+        )}
+      </dl>
+    </Section>
   );
 }
 

@@ -1,0 +1,35 @@
+/* Private FANG (Ghost Mode): the two balance lines, the fingerprint a payer checks, and the pool
+   page. Every class here starts with ghost-; globals.css, money.css and explorer.css stay as they
+   are. No inline styles anywhere (the CSP is strict). */
+
+/* Public and Private, one line each, under the balance. */
+.ghost-lines { display: grid; grid-template-columns: auto auto; gap: 2px 18px; justify-content: center; align-items: baseline; margin: 0 0 14px; font-size: 18px; }
+.ghost-lines dt { font: 400 15px var(--caps); letter-spacing: 0.12em; color: var(--ink-soft); text-align: right; }
+.ghost-lines dd { margin: 0; text-align: left; font-variant-numeric: lining-nums tabular-nums; }
+.ghost-lines dd b { font-weight: 600; }
+.card .ghost-lines { margin-bottom: 0; }
+.ghost-actions { margin-top: 12px; }
+
+/* A fingerprint: machine-made, read aloud, so it's big and spaced. */
+.ghost-fp { font: 700 22px/1.3 var(--mono); letter-spacing: 0.06em; overflow-wrap: anywhere; }
+.ghost-fp-box { border: 1.5px solid var(--ink); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.ghost-fp-box p { margin: 0; }
+
+/* Make private / Make public: two tabs over one form. */
+.ghost-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.ghost-tabs button { font: 400 17px var(--caps); letter-spacing: 0.06em; padding: 9px 8px; background: transparent; color: var(--ink-soft); border: 1.5px solid var(--hair); cursor: pointer; }
+.ghost-tabs button + button { border-left: 0; }
+.ghost-tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--ink); background: var(--paper-hi); }
+.ghost-tabs button[aria-selected="true"] + button { border-left: 0; }
+
+/* The wallet's notes, folded away. */
+.ghost-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ghost-notes li { display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; border-bottom: 1px solid var(--hair); padding: 3px 0; }
+.ghost-notes .ghost-memo { flex: 1 1 100%; font-style: italic; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+/* The pool page's cap bar. */
+.ghost-cap { width: 100%; height: 10px; accent-color: var(--blood); }
+.ghost-state { font: 400 15px var(--caps); letter-spacing: 0.14em; padding: 1px 9px; border: 1.5px solid currentColor; }
+.ghost-state.on { color: var(--moss); }
+.ghost-state.paused { color: var(--blood); }
+.ghost-state.off { color: var(--ink-soft); }

@@ -63,6 +63,20 @@ while IFS= read -r image; do
 done < <(sed -nE 's/^FROM (node:[^ ]+).*/\1/p' deploy/Dockerfile)
 grep -qE '^FROM node:[^ ]+ AS wallet$' deploy/Dockerfile || bad "Dockerfile must build the served wallet in its pinned Node.js stage"
 
+# The Ghost Mode prover's glue generator: scripts/install-wasm-bindgen.sh installs wasm-bindgen-cli's
+# release binary by sha256, at exactly the version node/ghost-wasm/Cargo.toml pins the library at
+# (the two must match, or the generated glue doesn't fit the .wasm), and CI builds with that one.
+wb=$(sed -nE 's/^wasm-bindgen = "=([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' node/ghost-wasm/Cargo.toml)
+[ -n "$wb" ] || bad "node/ghost-wasm/Cargo.toml must pin wasm-bindgen to an exact version (\"=x.y.z\")"
+[ "$(sed -nE 's/^VERSION=//p' scripts/install-wasm-bindgen.sh)" = "$wb" ] || bad "scripts/install-wasm-bindgen.sh's VERSION isn't node/ghost-wasm/Cargo.toml's wasm-bindgen ($wb)"
+grep -qE '^SHA256=[0-9a-f]{64}$' scripts/install-wasm-bindgen.sh || bad "scripts/install-wasm-bindgen.sh must pin the release's sha256"
+grep -qF 'echo "$SHA256  $tmp/wasm-bindgen.tgz" | sha256sum -c -' scripts/install-wasm-bindgen.sh || bad "scripts/install-wasm-bindgen.sh must check the download against SHA256"
+grep -qF 'scripts/install-wasm-bindgen.sh' .github/workflows/ci.yml || bad "ci.yml must install wasm-bindgen-cli with scripts/install-wasm-bindgen.sh"
+grep -qF 'scripts/build-ghost-wasm.sh --check' .github/workflows/ci.yml || bad "ci.yml must run scripts/build-ghost-wasm.sh --check"
+while IFS= read -r hit; do
+  bad "wasm-bindgen-cli installed another way than scripts/install-wasm-bindgen.sh: $hit"
+done < <(grep -nE 'cargo[[:space:]]+install[^#]*wasm-bindgen|releases/download/[^ ]*wasm-bindgen' "${workflows[@]}" /dev/null || true)
+
 # --locked on every cargo build/test/clippy/run/install in CI, scripts and the image.
 while IFS= read -r hit; do
   printf '%s' "$hit" | grep -q -- '--locked' || bad "cargo without --locked: $hit"

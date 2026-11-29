@@ -97,8 +97,13 @@ const UNSEEN: Record<string, string> = {
   report_equivocation: "The reported validator's pool was slashed (and the validator banned for good), and the reporter may have been rewarded.",
   multisig_propose: "If the proposer's approval was enough for the account's threshold, the proposed action ran too, and moved what it moves.",
   multisig_approve: "If this approval reached the account's threshold, the proposed action ran too, and moved what it moves.",
-  private_transfer: "A private Ghost Mode transfer: its amounts and parties are hidden by design.",
+  private_transfer: "A private transfer: who sent it, who received it and how much are hidden by design. Only its fee is public.",
 };
+
+/** The Ghost Mode kinds (tags 50–54): what an explorer shows as private. */
+export const GHOST_KINDS = new Set(["shield", "private_transfer", "unshield", "set_ghost_address", "ghost_pause"]);
+/** Unsigned ghost transactions (tags 51, 52): a proof authorizes them, no key signs and no account sends. */
+export const isUnsignedGhost = (kind: string) => kind === "private_transfer" || kind === "unshield";
 
 /** Kinds that move nothing but their fee (and say something worth knowing). */
 const NOTES: Record<string, (tx: TxDetail) => string | null> = {
@@ -241,12 +246,20 @@ export function effectsOf(tx: TxDetail, ctx: LedgerCtx = {}): Effects {
   const kind = tx.kind ?? tx.action?.type ?? "";
   const none = (unseen: string | null = null, note: string | null = null): Effects => ({ changes: [], burned: 0n, unseen, unseenFor: unseen ? "all" : null, note, pending });
   if (!tx.from) {
-    // Unsigned Ghost Mode transactions have no sender: an unshield pays out of the pool.
-    if (tx.status === "finalized" && kind === "unshield" && tx.to) {
-      const amount = big(tx.amount);
-      return { changes: [{ who: holding("ghost-pool", "Ghost Mode pool"), delta: -(amount + fee), why: "amount + fee, from the pool" }, { who: tx.to, delta: amount, why: "received" }], burned: fee, unseen: null, unseenFor: null, note: null, pending };
+    // Unsigned Ghost Mode transactions have no sender, and their fee is exact (it's in the proof's
+    // value balance): the pool pays it, its tip goes to the proposer and the rest burns. An
+    // unshield also pays its public amount out of the pool to the account it names. Nothing else
+    // about them is public, and nothing else is shown: a private transfer has no parties here.
+    if (tx.status !== "failed" && isUnsignedGhost(kind)) {
+      const pool = holding("ghost-pool", "Ghost Mode pool");
+      const tip = ((t) => (t < fee ? t : fee))(big(tx.tip));
+      const tipped: Change[] = tip ? [{ who: PROPOSER, delta: tip, why: "tip, on top of the fee that burns" }] : [];
+      if (kind === "private_transfer") return { changes: [{ who: pool, delta: -fee, why: "fee, from the pool" }, ...tipped], burned: fee - tip, unseen: UNSEEN.private_transfer, unseenFor: "all", note: null, pending };
+      if (tx.to) {
+        const amount = big(tx.amount);
+        return { changes: [{ who: pool, delta: -(amount + fee), why: "amount + fee, from the pool" }, { who: tx.to, delta: amount, why: "received" }, ...tipped], burned: fee - tip, unseen: null, unseenFor: null, note: "Whose private FANG this was is hidden; the amount and where it went are public.", pending };
+      }
     }
-    if (tx.status === "finalized" && kind === "private_transfer") return none(UNSEEN.private_transfer);
     // A failure the node remembers without its transaction: one that ran in a block (`dropped:
     // false`) was charged its fee; one dropped from the mempool unrun changed nothing.
     return none(tx.status === "failed" && tx.dropped === false ? RAN_UNSEEN : null);

@@ -66,7 +66,7 @@ test("one link: a friend makes a passkey wallet, takes faucet coins and pays a n
   // The invite is this wallet's own address: on localhost it says to put the node online first.
   await owner.goto("/wallet/");
   await expect(owner.getByTestId("network-badge")).toHaveText("Served Ledger");
-  expect(await owner.title()).toBe("Served Ledger Wallet");
+  await expect(owner).toHaveTitle("Served Ledger Wallet");
 
   // A friend, in another browser profile with its own passkeys.
   const friend = await (await browser.newContext()).newPage();
@@ -139,8 +139,10 @@ test("the explorer links to the wallet, and the node's headers hold", async ({ p
   const res = await request.get("/wallet/account/anyone.boo/");
   expect(res.status()).toBe(200);
   const csp = res.headers()["content-security-policy"];
-  expect(csp).toMatch(/script-src 'self'( 'sha256-[A-Za-z0-9+/]+=*')+;/);
-  expect(csp).not.toMatch(/unsafe-inline|unsafe-eval/);
+  // Its own scripts by hash, and WebAssembly (the Ghost Mode prover): no JavaScript from text.
+  expect(csp).toMatch(/script-src 'self'( 'sha256-[A-Za-z0-9+/]+=*')+ 'wasm-unsafe-eval';/);
+  expect(csp).not.toMatch(/'unsafe-inline'|'unsafe-eval'/);
+  expect(csp).toContain("worker-src 'self'");
   expect(csp).toContain("connect-src 'self'");
   // Out of the export: an escaped slash or dot-dot is refused (a plain one never reaches the node).
   expect((await request.get("/wallet/tx/..%2f..%2fCargo.toml")).status()).toBe(400);

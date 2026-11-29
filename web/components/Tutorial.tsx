@@ -268,9 +268,9 @@ function buildStages(c: Ctx): Stage[] {
   const unit = status?.token ?? "FANG";
   const txs = account.recent_txs;
   // Any tx kind this account signed (the node's kinds: node/src/types.rs `Action::kind`).
-  const signed = (...kinds: string[]) => txs.some((t) => t.from.address === me && kinds.includes(t.kind as string));
+  const signed = (...kinds: string[]) => txs.some((t) => t.from?.address === me && kinds.includes(t.kind as string));
   const faucetAddr = status?.validator.address;
-  const received = txs.some((t) => t.kind === "transfer" && t.to?.address === me && t.from.address !== me && t.from.address !== faucetAddr && !/faucet/i.test(t.memo ?? ""));
+  const received = txs.some((t) => t.kind === "transfer" && t.to?.address === me && !!t.from && t.from.address !== me && t.from.address !== faucetAddr && !/faucet/i.test(t.memo ?? ""));
   const ownerKeys = account.keys.filter((k) => k.role.type === "owner").length;
   const locks = (account as AccountView & { locks?: { id: string }[] }).locks ?? [];
   const validators = (status as (Status & { active_validators?: number }) | null)?.active_validators ?? 0;

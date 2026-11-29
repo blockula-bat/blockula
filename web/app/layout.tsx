@@ -10,6 +10,7 @@ import { HomeScreenHint } from "@/components/HomeScreenHint";
 import { Ornament } from "@/components/Ornament";
 import { SiteFooter, SiteHeader } from "@/components/site/Chrome";
 import { IS_MAINNET_BUILD, SERVED, SITE } from "@/lib/config";
+import { GhostProvider } from "@/lib/ghost/context";
 import { WalletProvider } from "@/lib/wallet";
 import "./globals.css";
 import "./site.css";
@@ -64,6 +65,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body>
         <Haunt />
         <WalletProvider>
+          {/* Private FANG (Ghost Mode): live only where the node says it's on (lib/ghost/context.tsx). */}
+          <GhostProvider>
           <Header />
           <HomeScreenHint />
           <ChainGate>{children}</ChainGate>
@@ -77,6 +80,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             </span>
             <MotionToggle />
           </footer>
+          </GhostProvider>
         </WalletProvider>
       </body>
     </html>

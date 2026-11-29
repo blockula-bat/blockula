@@ -6,6 +6,7 @@ import { ChainMismatchError, networkClient, type PinnedClient } from "./chain";
 import { ensureRpcCookie } from "./config";
 import { friendly } from "./errors";
 import { setChainUnit } from "./format";
+import { clearGhostNotes } from "./ghost/store";
 import { clearHint, loadHint, saveHint, tutorialScope, type Hint } from "./session";
 import type { AccountView, Status } from "./types";
 
@@ -122,6 +123,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setHint(null);
     setWallet(null);
     setAccount(null);
+    // The private notes this browser cached (amounts and memos; lib/ghost/store.ts) go with the
+    // wallet. They're a cache of the chain: the passkey finds them again.
+    void clearGhostNotes();
   }, []);
 
   const value = { client, ready, hint, wallet, account, status, chain, refresh, unlocked, updateHint, lock, forget };
