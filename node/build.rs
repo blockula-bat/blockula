@@ -32,6 +32,8 @@ fn compressible(path: &str) -> bool {
         ".svg",
         ".map",
         ".webmanifest",
+        // The Ghost Mode prover (web/lib/ghost): about a third of its size gzipped.
+        ".wasm",
     ]
     .iter()
     .any(|e| path.ends_with(e))

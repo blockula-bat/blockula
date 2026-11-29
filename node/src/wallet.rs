@@ -88,13 +88,17 @@ pub fn inline_scripts(html: &str) -> Vec<&str> {
 }
 
 /// The policy for one page: its inline scripts by hash and this origin's script files, styles
-/// and fonts from this origin, data from this node only, never framed.
+/// and fonts from this origin, data from this node only, never framed. Two things are for the
+/// wallet's Ghost Mode prover (web/lib/ghost/worker.ts): `worker-src 'self'` lets the page start
+/// its Web Worker from this origin's files, and `'wasm-unsafe-eval'` lets WebAssembly compile
+/// (the prover; browsers that hold a worker to its page's policy need it there). It allows no
+/// JavaScript `eval`: `'unsafe-eval'` and `'unsafe-inline'` stay out.
 pub fn page_csp(html: &str) -> String {
     use commonware_cryptography::Hasher as _;
     let mut hashes: Vec<String> = inline_scripts(html).iter().map(|s| format!("'sha256-{}'", crate::api::base64(commonware_cryptography::Sha256::hash(&[s.as_bytes()]).as_ref()))).collect();
     hashes.dedup();
     format!(
-        "default-src 'self'; script-src 'self' {}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+        "default-src 'self'; script-src 'self' {} 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
         hashes.join(" ")
     )
 }
@@ -206,6 +210,9 @@ impl Wallet {
         let h = res.headers_mut();
         h.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type(file)));
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+        if file.ends_with(".js") || file.ends_with(".mjs") {
+            h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(SCRIPT_CSP));
+        }
         if f.gz {
             h.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
         }
@@ -247,6 +254,11 @@ fn chain_manifest(raw: &[u8], chain_name: &str) -> Option<String> {
     serde_json::to_string(&m).ok()
 }
 
+/// The policy a script file carries. A browser applies it only when the file is a worker's
+/// script (the Ghost Mode prover's): the worker may load this origin's scripts, compile
+/// WebAssembly and talk to this node, and nothing else.
+const SCRIPT_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
+
 fn common_headers(h: &mut HeaderMap) {
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
@@ -286,6 +298,8 @@ pub fn content_type(path: &str) -> &'static str {
         "ico" => "image/x-icon",
         "jpg" | "jpeg" => "image/jpeg",
         "webp" => "image/webp",
+        // The Ghost Mode prover: browsers compile a stream only from this type.
+        "wasm" => "application/wasm",
         "woff2" => "font/woff2",
         "woff" => "font/woff",
         "ttf" => "font/ttf",
@@ -454,8 +468,10 @@ mod tests {
         }
         let script_src = csp.split("; ").find(|d| d.starts_with("script-src")).unwrap();
         assert!(script_src.starts_with("script-src 'self' 'sha256-"), "{script_src}");
-        assert!(!csp.contains("unsafe-inline") && !csp.contains("unsafe-eval") && !csp.contains("strict-dynamic"), "{csp}");
-        for d in ["connect-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "base-uri 'none'", "style-src 'self'"] {
+        // WebAssembly may compile (the Ghost Mode prover); JavaScript is never evaluated from text.
+        assert!(script_src.ends_with(" 'wasm-unsafe-eval'"), "{script_src}");
+        assert!(!csp.contains("unsafe-inline") && !csp.contains("'unsafe-eval'") && !csp.contains("strict-dynamic"), "{csp}");
+        for d in ["connect-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "base-uri 'none'", "style-src 'self'", "worker-src 'self'"] {
             assert!(csp.contains(d), "{d} in {csp}");
         }
         // The 404 page has its own script, and its own hash.
@@ -476,6 +492,9 @@ mod tests {
         assert_eq!(res.headers()[header::CONTENT_ENCODING], "gzip");
         assert_eq!(res.headers()[header::CACHE_CONTROL], "public, max-age=31536000, immutable");
         assert_eq!(res.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        // A script file may be a worker's (the Ghost Mode prover): it's held to this origin and this node.
+        assert_eq!(res.headers()[header::CONTENT_SECURITY_POLICY], SCRIPT_CSP);
+        assert!(!SCRIPT_CSP.contains("'unsafe-eval'") && !SCRIPT_CSP.contains("unsafe-inline"));
         let body = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
         assert_eq!(gunzip(&body), b"console.log(1)");
         // Without gzip, the plain bytes.
@@ -488,10 +507,11 @@ mod tests {
         let res = w.respond("_next/static/media/f.woff2", &gzip);
         assert_eq!(res.headers()[header::CONTENT_TYPE], "font/woff2");
         assert!(res.headers().get(header::CONTENT_ENCODING).is_none(), "fonts are stored as they are");
+        assert!(res.headers().get(header::CONTENT_SECURITY_POLICY).is_none(), "only scripts carry the worker policy");
         let res = w.respond("_next/static/chunks/missing.js", &gzip);
         assert_eq!(res.status(), StatusCode::NOT_FOUND);
         assert_eq!(res.headers()[header::CONTENT_TYPE], "text/plain; charset=utf-8");
-        for (p, t) in [("a.css", "text/css; charset=utf-8"), ("i.svg", "image/svg+xml"), ("x.bin", "application/octet-stream"), ("m.webmanifest", "application/manifest+json")] {
+        for (p, t) in [("a.css", "text/css; charset=utf-8"), ("i.svg", "image/svg+xml"), ("x.bin", "application/octet-stream"), ("m.webmanifest", "application/manifest+json"), ("prover_bg.wasm", "application/wasm")] {
             assert_eq!(content_type(p), t);
         }
     }

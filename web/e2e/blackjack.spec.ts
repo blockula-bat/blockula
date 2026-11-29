@@ -715,7 +715,7 @@ test.describe("the spectator view and the share card", () => {
     const csp = res!.headers()["content-security-policy"];
     expect(csp).toContain("frame-ancestors 'self' https://x.com https://twitter.com;");
     expect(csp).toContain("frame-src 'none'");
-    expect(csp).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic';/);
+    expect(csp).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic' 'wasm-unsafe-eval';/);
     expect(res!.headers()["x-frame-options"]).toBeUndefined();
     expect(res!.headers()["x-content-type-options"]).toBe("nosniff");
     // Every other route is never framed, the table page and the share page included.
