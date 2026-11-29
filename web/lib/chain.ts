@@ -157,6 +157,11 @@ export class PinnedClient extends Client {
     return this.clock;
   }
 
+  /** The genesis clock signing heights are held to, for a client made for the same chain elsewhere (the ghost worker, lib/ghost/worker.ts). */
+  signingClock(): Promise<GenesisClock | undefined> {
+    return this.chainClock();
+  }
+
   /**
    * Before anything is signed, the height a tx's validity window counts from must be one the chain
    * can have reached by this machine's clock and the chain's genesis clock: a node reporting a

@@ -9,11 +9,14 @@ import { Term } from "@/components/explorer/kit";
 import { PreflightView } from "@/components/explorer/PreflightView";
 import { Party, RawTx, ReviewDetails, ReviewRows, useReveal } from "@/components/explorer/Review";
 import { RequireWallet } from "@/components/Gate";
+import { GhostOff } from "@/components/ghost/parts";
+import { PrivateSend } from "@/components/ghost/PrivateSend";
 import { Apparition } from "@/components/Haunt";
 import { PayLinkNotice } from "@/components/PayLinkNotice";
 import { ErrorNote, ExplorerLink, Spinner } from "@/components/ui";
 import { explorer, MAINNET_PREFIX, NETWORK } from "@/lib/config";
 import { friendly } from "@/lib/errors";
+import { useGhost } from "@/lib/ghost/context";
 import { PasskeyCheckError } from "@/lib/keys";
 import { checkTx } from "@/lib/explorer/check";
 import { movable, type Preflight } from "@/lib/explorer/preflight";
@@ -130,6 +133,9 @@ function Send() {
   const [amount, setAmount] = useState(() => fromLink("amount"));
   const [memo, setMemo] = useState(() => fromLink("memo"));
   const [priority, setPriority] = useState(false);
+  // Private (Ghost Mode): offered only where the chain has it on, and never from a payment link.
+  const ghost = useGhost();
+  const [priv, setPriv] = useState(false);
   useEffect(() => {
     if (!refused) return;
     setTo("");
@@ -265,6 +271,17 @@ function Send() {
       </main>
     );
 
+  // Public or private: one switch at the top of the form, where the chain has private transfers.
+  const privateToggle = ghost.state === "live" && (
+    <label className="money-check" data-testid="private-toggle">
+      <input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} />
+      <span>
+        Private <span className="dim small">(hides the amount and who you pay)</span>
+      </span>
+    </label>
+  );
+  if (priv && ghost.state === "live" && !review) return <PrivateSend to={to} setTo={setTo} amount={amount} setAmount={setAmount} toggle={privateToggle} />;
+
   if (review) {
     const fee = BigInt(review.tx.fee);
     const tip = BigInt(review.tx.tip ?? "0");
@@ -377,6 +394,7 @@ function Send() {
       <h1>Send FANG</h1>
       {linkCheck && <PayLinkNotice check={linkCheck} link={link} wallet={client.pin} />}
       <section className="card stack">
+        {privateToggle}
         <label className="field">
           <span>To</span>
           <input value={to} onChange={(e) => setTo(e.target.value)} placeholder={`alice.boo or ${client.pin.prefix ?? MAINNET_PREFIX}1…`} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
@@ -423,6 +441,7 @@ function Send() {
           {busy ? <Spinner>Preparing…</Spinner> : "Review"}
         </button>
         <ErrorNote error={error} />
+        {ghost.state === "off" && <GhostOff card={false} />}
       </section>
       <details className="how">
         <summary>How names are paid</summary>

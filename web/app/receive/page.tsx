@@ -4,6 +4,7 @@ import "@/app/creators.css";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { RequireWallet } from "@/components/Gate";
+import { PrivateReceive } from "@/components/ghost/PrivateReceive";
 import { Apparition } from "@/components/Haunt";
 import { QrCode } from "@/components/QrCode";
 import { Copy, ExplorerLink, Spinner, Tip } from "@/components/ui";
@@ -52,6 +53,7 @@ function Receive() {
           <ExplorerLink className="btn small ghost" href={explorer.account(name ?? addr)}>View in explorer ↗</ExplorerLink>
         </div>
       </section>
+      <PrivateReceive name={name} />
       <Tip>
         Your address is a fingerprint (BLAKE3 hash) of your public key, encoded so typos get caught. It&apos;s safe to share; only your passkey can spend from it.
       </Tip>

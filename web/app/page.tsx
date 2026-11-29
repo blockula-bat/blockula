@@ -9,6 +9,7 @@ import { Ledger } from "@/components/explorer/Ledger";
 import { Apparition } from "@/components/Haunt";
 import { BalanceHistory } from "@/components/BalanceHistory";
 import { BalanceBreakdown, NameExpiryBanner, OnePasskeyBanner } from "@/components/HomeNotes";
+import { PrivateBalances, PrivateActions } from "@/components/ghost/PrivateBalances";
 import { Landing } from "@/components/Landing";
 import { ProjectSite } from "@/components/site/ProjectSite";
 import { Tutorial, useTutorial } from "@/components/Tutorial";
@@ -88,10 +89,13 @@ function Home() {
           <span className="unit"><Unit /></span>
         </div>
         <BalanceBreakdown account={account} />
+        {/* Public and Private, where the chain has private transfers on; nothing otherwise. */}
+        <PrivateBalances publicDrops={account.balance} />
         <div className="actions">
           <Link className="btn primary" href="/send">Send</Link>
           <Link className="btn" href="/receive">Receive</Link>
         </div>
+        <PrivateActions />
         <Heartbeat />
       </section>
 
