@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { CHAIN_ID, DEMO_NODE, GENESIS, MAINNET_GENESIS, MAINNET_PORT, MAINNET_RPC, PORT, PREFIX, RPC, SERVED_PORT, SITE_NODEMO_PORT, SITE_PORT } from "./e2e/env";
+import { CHAIN_ID, DEMO_NODE, GENESIS, MAINNET_GENESIS, MAINNET_PORT, MAINNET_RPC, PORT, GHOST_PORT, PREFIX, RPC, SERVED_PORT, SITE_NODEMO_PORT, SITE_PORT } from "./e2e/env";
 
 /**
  * Browser tests for the wallet (WAL-1): Chromium with a CDP virtual authenticator that supports
@@ -11,9 +11,14 @@ import { CHAIN_ID, DEMO_NODE, GENESIS, MAINNET_GENESIS, MAINNET_PORT, MAINNET_RP
  * `E2E_SERVED=1` adds a third project: the wallet a real node serves at /wallet/ (e2e/served.spec.ts,
  * on a chain e2e/served-node.sh starts), which needs a release build of node/ with the wallet in
  * it (`npm run build:wallet`, then cargo). `E2E_SERVED=only` runs that project alone.
+ *
+ * `E2E_GHOST=1` adds the same binary's wallet on a `blockula dev --ghost` chain (e2e/ghost.spec.ts,
+ * started by e2e/ghost-node.sh): Ghost Mode end to end, with real proofs made in the page's worker.
+ * `E2E_GHOST=only` runs that project alone.
  */
 const SERVED = process.env.E2E_SERVED === "1" || process.env.E2E_SERVED === "only";
-const BUILDS = process.env.E2E_SERVED !== "only";
+const GHOST = process.env.E2E_GHOST === "1" || process.env.E2E_GHOST === "only";
+const BUILDS = process.env.E2E_SERVED !== "only" && process.env.E2E_GHOST !== "only";
 
 const server = (port: number, dist: string, env: Record<string, string>, path = "/welcome") => ({
   command: process.env.E2E_DEV ? `npx next dev --port ${port}` : `npx next build && npx next start --port ${port}`,
@@ -38,17 +43,21 @@ export default defineConfig({
   projects: [
     ...(BUILDS
       ? [
-          { name: "testnet", testIgnore: [/mainnet\.spec\.ts/, /served\.spec\.ts/, /site.*\.spec\.ts/], use: { baseURL: `http://localhost:${PORT}` } },
+          { name: "testnet", testIgnore: [/mainnet\.spec\.ts/, /served\.spec\.ts/, /ghost\.spec\.ts/, /site.*\.spec\.ts/], use: { baseURL: `http://localhost:${PORT}` } },
           { name: "mainnet", testMatch: /mainnet\.spec\.ts/, use: { baseURL: `http://localhost:${MAINNET_PORT}` } },
           { name: "site", testMatch: /site(-chains)?\.spec\.ts/, use: { baseURL: `http://localhost:${SITE_PORT}` } },
           { name: "site-nodemo", testMatch: /site-nodemo\.spec\.ts/, use: { baseURL: `http://localhost:${SITE_NODEMO_PORT}` } },
         ]
       : []),
     ...(SERVED ? [{ name: "served", testMatch: /served\.spec\.ts/, use: { baseURL: `http://localhost:${SERVED_PORT}` } }] : []),
+    ...(GHOST ? [{ name: "ghost", testMatch: /ghost\.spec\.ts/, use: { baseURL: `http://localhost:${GHOST_PORT}` } }] : []),
   ],
   webServer: [
     ...(SERVED
       ? [{ command: `e2e/served-node.sh ${SERVED_PORT}`, url: `http://localhost:${SERVED_PORT}/api/status`, timeout: 60_000, reuseExistingServer: false, stdout: "ignore" as const, stderr: "pipe" as const }]
+      : []),
+    ...(GHOST
+      ? [{ command: `e2e/ghost-node.sh ${GHOST_PORT}`, url: `http://localhost:${GHOST_PORT}/api/status`, timeout: 60_000, reuseExistingServer: false, stdout: "ignore" as const, stderr: "pipe" as const }]
       : []),
     ...(BUILDS
       ? [
