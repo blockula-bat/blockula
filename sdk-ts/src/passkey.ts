@@ -35,8 +35,20 @@ async function prfFromCredential(cred: PublicKeyCredential | null): Promise<Uint
   return new Uint8Array(first);
 }
 
-/** Create a new passkey and the wallet it unlocks. */
-export async function createPasskeyWallet(opts: { username: string; client?: Client; rpName?: string; rpId?: string }): Promise<Wallet> {
+/**
+ * A passkey wallet and the PRF output it came from. The output is the root secret of everything
+ * the passkey derives: the account key (`Wallet.fromPasskeyPrf`) and, under a context of its own,
+ * the Ghost Mode key (`GhostWallet.fromPasskeyPrf` in `@blockula/sdk/ghost`, which a passkey
+ * wallet must use: `GhostWallet.fromWallet` would give another key). Hand it to whatever derives
+ * from it and wipe it (`prfOutput.fill(0)`); never store or log it.
+ */
+export interface PasskeyKeys {
+  wallet: Wallet;
+  prfOutput: Uint8Array;
+}
+
+/** `createPasskeyWallet`, with the PRF output the wallet was derived from (`PasskeyKeys`). */
+export async function createPasskeyKeys(opts: { username: string; client?: Client; rpName?: string; rpId?: string }): Promise<PasskeyKeys> {
   const cred = (await navigator.credentials.create({
     publicKey: {
       rp: { id: rpId(opts.rpId), name: opts.rpName ?? "Blockula" },
@@ -51,13 +63,13 @@ export async function createPasskeyWallet(opts: { username: string; client?: Cli
   // Some authenticators only return PRF output on get(), not create(). Only retry with get()
   // when the authenticator said PRF is enabled, so PRF-less providers fail fast with one prompt.
   const ext = cred?.getClientExtensionResults() as PrfResults | undefined;
-  if (ext?.prf?.results?.first) return walletFrom(cred, new Uint8Array(ext.prf.results.first), opts.client);
-  if (ext?.prf?.enabled) return unlockPasskeyWallet({ client: opts.client, rpId: opts.rpId, credentialId: cred ? new Uint8Array(cred.rawId) : undefined });
-  return walletFrom(cred, await prfFromCredential(cred), opts.client);
+  if (!ext?.prf?.results?.first && ext?.prf?.enabled) return unlockPasskeyKeys({ client: opts.client, rpId: opts.rpId, credentialId: cred ? new Uint8Array(cred.rawId) : undefined });
+  const prfOutput = ext?.prf?.results?.first ? new Uint8Array(ext.prf.results.first) : await prfFromCredential(cred);
+  return { wallet: walletFrom(cred, prfOutput, opts.client), prfOutput };
 }
 
-/** Unlock an existing passkey wallet (shows the OS passkey picker). */
-export async function unlockPasskeyWallet(opts: { client?: Client; credentialId?: Uint8Array; rpId?: string } = {}): Promise<Wallet> {
+/** `unlockPasskeyWallet`, with the PRF output the wallet was derived from (`PasskeyKeys`). */
+export async function unlockPasskeyKeys(opts: { client?: Client; credentialId?: Uint8Array; rpId?: string } = {}): Promise<PasskeyKeys> {
   const cred = (await navigator.credentials.get({
     publicKey: {
       rpId: rpId(opts.rpId),
@@ -67,5 +79,20 @@ export async function unlockPasskeyWallet(opts: { client?: Client; credentialId?
       extensions: { prf: { eval: { first: PRF_SALT } } } as AuthenticationExtensionsClientInputs,
     },
   })) as PublicKeyCredential | null;
-  return walletFrom(cred, await prfFromCredential(cred), opts.client);
+  const prfOutput = await prfFromCredential(cred);
+  return { wallet: walletFrom(cred, prfOutput, opts.client), prfOutput };
+}
+
+/** Create a new passkey and the wallet it unlocks. */
+export async function createPasskeyWallet(opts: { username: string; client?: Client; rpName?: string; rpId?: string }): Promise<Wallet> {
+  const keys = await createPasskeyKeys(opts);
+  keys.prfOutput.fill(0);
+  return keys.wallet;
+}
+
+/** Unlock an existing passkey wallet (shows the OS passkey picker). */
+export async function unlockPasskeyWallet(opts: { client?: Client; credentialId?: Uint8Array; rpId?: string } = {}): Promise<Wallet> {
+  const keys = await unlockPasskeyKeys(opts);
+  keys.prfOutput.fill(0);
+  return keys.wallet;
 }
