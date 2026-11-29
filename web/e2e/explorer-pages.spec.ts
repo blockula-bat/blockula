@@ -7,7 +7,7 @@
 import { xLinkCode, type Tx } from "@blockula/sdk";
 import { GUESTBOOK, GUESTBOOK_LONG, HOSTILE, HOSTILE_ABORT, HOSTILE_EVENT, HOSTILE_METHOD, LONG_KEY, LONG_POP, PHONE, PROGRAM, seedWorld, TRICKORTREAT, type World } from "./explorer-world";
 import { CHAIN_ID, GENESIS, RPC } from "./env";
-import { addressOf, VALIDATOR } from "./mock-node";
+import { addressOf, GHOST_INACTIVE, VALIDATOR } from "./mock-node";
 import { createWallet, cspViolations, expect, test, watchCsp } from "./helpers";
 import type { Locator, Page } from "@playwright/test";
 
@@ -47,7 +47,7 @@ const receipt = (p: Page) => p.locator(".receipt .headline");
 test("no explorer page server-renders a style attribute (the CSP would block it)", async ({ request, node }) => {
   test.skip(!!process.env.E2E_DEV, "next dev relaxes the CSP");
   const w = seedWorld(node);
-  const paths = ["/explore", `/tx/${w.ids.sent}`, `/tx/${w.ids.dropped}`, "/account/vlad.boo", "/boo/vlad", "/boo/lucy", "/block/101", "/trace/vlad.boo", "/name/castle", "/name/tomb", "/programs", "/programs/hunts", "/programs/validators", "/programs/pool", "/programs/names", "/programs/accounts", "/boos", "/guestbook", "/leaderboard", "/hunt/0", "/claim/1", "/seance/2", "/governance", `/program/${PROGRAM}`, `/program/${w.wasm_hash}`, `/tx/${w.ids.programCall}`, `/tx/${w.ids.programFailed}`, "/blackjack", "/blackjack/embed", "/blackjack/share"];
+  const paths = ["/explore", `/tx/${w.ids.sent}`, `/tx/${w.ids.dropped}`, "/account/vlad.boo", "/boo/vlad", "/boo/lucy", "/block/101", "/trace/vlad.boo", "/name/castle", "/name/tomb", "/programs", "/programs/hunts", "/programs/validators", "/programs/pool", "/programs/names", "/programs/accounts", "/boos", "/guestbook", "/leaderboard", "/hunt/0", "/claim/1", "/seance/2", "/governance", `/program/${PROGRAM}`, `/program/${w.wasm_hash}`, `/tx/${w.ids.programCall}`, `/tx/${w.ids.programFailed}`, "/blackjack", "/blackjack/embed", "/blackjack/share", "/ghost", "/private"];
   for (const path of paths) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(200);
@@ -63,6 +63,25 @@ test.describe("every explorer page", () => {
     w = seedWorld(node);
     errors = watchErrors(page);
     await watchCsp(page);
+  });
+
+  test("the private pool: on with its totals, paused, and not yet enabled", async ({ page, node }) => {
+    // Off (the mock's default, what a node answers before governance activates Ghost Mode).
+    await visit(page, "/ghost", (p) => p.getByTestId("ghost-pool-off"), errors);
+    await expect(page.getByTestId("ghost-off")).toHaveText("Private transfers are not yet enabled on this network.");
+    // On: the pool's numbers, from /api/ghost and nothing else.
+    node.ghost = { ...GHOST_INACTIVE, active: true, pool: "7992000000", pool_cap: "1000000000000000", frontier_size: 6, nullifiers: 4 };
+    await visit(page, "/ghost", (p) => p.getByTestId("ghost-pool"), errors);
+    const pool = page.getByTestId("ghost-pool");
+    await expect(pool.getByTestId("ghost-pool-state")).toContainText(/on/i);
+    await expect(pool).toContainText("7.992");
+    await expect(pool).toContainText("1,000,000");
+    await expect(page.getByTestId("ghost-fees")).toContainText("0.004");
+    await expect(page.getByTestId("ghost-fees")).toContainText("0.104");
+    // Paused by the validators: said, with how many signed.
+    node.ghost = { ...node.ghost, paused: true, paused_from: 90, pause_votes: 2, pause_threshold: 2 };
+    await visit(page, "/ghost", (p) => p.getByTestId("ghost-pool"), errors);
+    await expect(page.getByTestId("ghost-pool-state")).toContainText(/paused/i);
   });
 
   test("the pulse, blocks, accounts and the money trail", async ({ page, node }) => {
