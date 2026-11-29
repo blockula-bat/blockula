@@ -146,7 +146,7 @@ shielded alice; A=$SHIELDED; shielded bob; B=$SHIELDED; POOL=$(api /ghost | json
 # The note stores are private files, and a viewing key exports (to a file: only its length is read).
 for w in alice bob; do
   STORE=$(ls "$DIR/$w/ghost/"*.json)
-  MODE=$(stat -f %Lp "$STORE" 2>/dev/null || stat -c %a "$STORE")
+  MODE=$(stat -c %a "$STORE" 2>/dev/null || stat -f %Lp "$STORE")  # GNU first: GNU `stat -f` is filesystem status and succeeds
   [[ "$MODE" == 600 ]] || fail "$w's note store is mode $MODE, not 600"
 done
 BLOCKULA_HOME="$DIR/bob" "$BIN" ghost export-viewing-key --incoming > "$DIR/out/bob-ivk.hex" 2> /dev/null
