@@ -66,7 +66,7 @@ test("one link: a friend makes a passkey wallet, takes faucet coins and pays a n
   // The invite is this wallet's own address: on localhost it says to put the node online first.
   await owner.goto("/wallet/");
   await expect(owner.getByTestId("network-badge")).toHaveText("Served Ledger");
-  expect(await owner.title()).toBe("Served Ledger Wallet");
+  await expect(owner).toHaveTitle("Served Ledger Wallet");
 
   // A friend, in another browser profile with its own passkeys.
   const friend = await (await browser.newContext()).newPage();
