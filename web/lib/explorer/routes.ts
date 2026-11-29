@@ -25,6 +25,8 @@ export const to = {
   deployed: (address: string) => `/program/${encodeURIComponent(address)}`,
   /** The blackjack table (app/blackjack): the build's, or the one `table` names. */
   blackjack: (table?: string) => `/blackjack${table ? `?table=${encodeURIComponent(table)}` : ""}`,
+  /** Ghost Mode's pool: on or off, its totals and fees (app/ghost). */
+  ghost: () => "/ghost",
   hunt: (id: number | string) => `/hunt/${encodeURIComponent(String(id))}`,
   claim: (id: number | string) => `/claim/${encodeURIComponent(String(id))}`,
   seance: (id: number | string) => `/seance/${encodeURIComponent(String(id))}`,
@@ -36,5 +38,5 @@ export const searchHref = (hit: { type: string; id: string }) =>
 
 /** Explorer pages are wide (charts, tables); the wallet's own pages are a narrow column. */
 export function isExplorerPath(path: string) {
-  return /^\/(explore|boos?|guestbook|leaderboard|block|tx|account|trace|programs?|contribute|hunt|claim|seance|blackjack)(\/|$)/.test(path) || /^\/name\/[^/]+/.test(path);
+  return /^\/(explore|boos?|guestbook|leaderboard|block|tx|account|trace|programs?|contribute|hunt|claim|seance|blackjack|ghost)(\/|$)/.test(path) || /^\/name\/[^/]+/.test(path);
 }

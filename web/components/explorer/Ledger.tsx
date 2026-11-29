@@ -54,6 +54,12 @@ const KIND: Record<string, string> = {
   create_program: "Created",
   call_program: "Called",
   programs_pause: "Pause",
+  // Ghost Mode (tags 50–54): a private transfer says nothing but that it happened.
+  shield: "Made private",
+  private_transfer: "Private",
+  unshield: "Made public",
+  set_ghost_address: "Private address",
+  ghost_pause: "Pause",
 };
 
 /** The ledger column: what happened, read from `side` (the account the list is about). */

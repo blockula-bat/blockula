@@ -122,6 +122,7 @@ export default function ExplorePage() {
           </span>
           {pulse && <span data-testid="pulse-active" title={`Accounts with a transaction ${pulse.when}, not counting validators, programs, system accounts or house bots`}>{plural(pulse.active, "boo")} active {pulse.when}</span>}
           {validators.data?.blocks_until_next_epoch != null && <span>{plural(validators.data.blocks_until_next_epoch, "block")} until epoch {validators.data.epoch + 1}</span>}
+          <Link href={to.ghost()} data-testid="to-ghost">👻 Private pool</Link>
         </div>
       </section>
 
