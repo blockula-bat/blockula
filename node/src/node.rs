@@ -2316,6 +2316,160 @@ mod tests {
         std::fs::remove_dir_all(root).ok();
     }
 
+    /// A validator whose own API is private, behind the full node the chain publishes as its
+    /// `http_addr` (`blockula validator setup` on an internet chain; issue #223, blockula-demo-2).
+    /// Genesis validators A, B and C; D joined behind its full node F, E without a node. The set
+    /// {A, B, C, D, E} handing off to {A, B, C, D} needs 4 of its 5 signatures, and D's is held by
+    /// D's validator alone. Everyone who asks for it asks F, where the staking state says, and F
+    /// syncing from the chain's nodes alone never asked D: the change stayed unproven on every
+    /// node ("has 3 valid handoff signatures, needs 4"). With D's API among F's peers, as setup
+    /// now runs it, F collects the signature, A collects it from F, and a joiner verifies the
+    /// history through the change from either.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn handoffs_reach_the_chain_through_a_private_validators_full_node() {
+        use crate::epochs::{verify_history, EpochRegistry, Instance, Root};
+        let root = home("handoffs-split");
+        let homes = Chain::summon(&root, &SummonOpts::new("handoffs-split", 3)).unwrap();
+        // A, B and C's own APIs, then D's private one and F's public one.
+        let mut listeners = vec![];
+        for _ in 0..5 {
+            listeners.push(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+        }
+        let addr_of = |l: &tokio::net::TcpListener| format!("127.0.0.1:{}", l.local_addr().unwrap().port());
+        let seeds: Vec<[u8; 32]> = homes.iter().map(|h| hex::decode(std::fs::read_to_string(h.join("validator.key")).unwrap().trim()).unwrap().try_into().unwrap()).collect();
+        let mut g = Genesis::load(&homes[0].join("genesis.json")).unwrap();
+        for (((v, o), l), seed) in g.validators.iter_mut().zip(&mut g.operators).zip(&listeners).zip(&seeds) {
+            (v.http_addr, o.http_addr) = (addr_of(l), addr_of(l));
+            o.pop = crate::chain::make_pop(*seed, &g.chain_id, &o.owner, &o.p2p_addr, &o.http_addr);
+        }
+        for h in &homes {
+            std::fs::write(h.join("genesis.json"), serde_json::to_string_pretty(&g).unwrap()).unwrap();
+        }
+        let g = Genesis::load(&homes[0].join("genesis.json")).unwrap();
+        let (d_seed, e_seed) = ([77u8; 32], [78u8; 32]);
+        let (d_home, f_home) = (root.join("d"), root.join("f"));
+        for h in [&d_home, &f_home] {
+            std::fs::create_dir_all(h).unwrap();
+            std::fs::copy(homes[0].join("genesis.json"), h.join("genesis.json")).unwrap();
+        }
+        std::fs::write(d_home.join("validator.key"), hex::encode(d_seed)).unwrap();
+        // The chain records F's address for D; D's own is known on its machine only.
+        let (d_private, f_http) = (format!("http://{}", addr_of(&listeners[3])), addr_of(&listeners[4]));
+        let f_url = format!("http://{f_http}");
+        let e_http = addr_of(&tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+
+        // The history every node executed: the genesis set, then D and E in, then E out.
+        let s0 = EpochRegistry::genesis(&g).sets[&0].clone();
+        let sorted = |extra: &[[u8; 32]]| {
+            let mut s = s0.clone();
+            s.extend(extra.iter().map(|k| consensus_key(*k)));
+            s.sort();
+            s
+        };
+        let (s1, s2) = (sorted(&[d_seed, e_seed]), sorted(&[d_seed]));
+        let mut truth = EpochRegistry::genesis(&g);
+        assert!(truth.record(1, s1.clone()) && truth.record(2, s2.clone()));
+        let at = Instance::of(&g);
+        let signed_by = |secret: [u8; 32]| {
+            let mut r = truth.clone();
+            r.sign_missing(&at, secret, |e| truth.set(e).cloned());
+            r
+        };
+        // The genesis nodes hold their three signatures, and so does F, which synced from them;
+        // D's validator holds its own as well.
+        let mut genesis_nodes = truth.clone();
+        for s in &seeds {
+            genesis_nodes.merge_sigs(&at, &signed_by(*s));
+        }
+        let mut d_node = genesis_nodes.clone();
+        d_node.merge_sigs(&at, &signed_by(d_seed));
+        assert_eq!((genesis_nodes.proven_through(), d_node.proven_through()), (1, 2));
+
+        let prefix = g.address_prefix.clone();
+        let address = |secret: [u8; 32]| crate::crypto::address_with_prefix(&prefix, &hex::decode(consensus_key(secret)).unwrap());
+        let open = |home: &Path, reg: &EpochRegistry| -> Shared {
+            let mut c = Chain::open(home).unwrap();
+            let template = c.state.validators.get(&g.validators[0].address).unwrap().clone();
+            for (seed, http) in [(d_seed, f_url.clone()), (e_seed, e_http.clone())] {
+                let mut r = template.clone();
+                (r.address, r.owner, r.consensus_key, r.http_addr) = (address(seed), address(seed), consensus_key(seed), http);
+                c.state.validators.insert(r.address.clone(), r);
+            }
+            c.set_pruning(None); // publishes the state to readers
+            c.epochs = reg.clone();
+            c.live.publish_epochs(Arc::new(reg.clone()));
+            Arc::new(Mutex::new(c))
+        };
+        let mut chains = vec![];
+        for (i, l) in listeners.into_iter().enumerate() {
+            let chain = match i {
+                3 => open(&d_home, &d_node),
+                4 => open(&f_home, &genesis_nodes),
+                _ => open(&homes[i], &genesis_nodes),
+            };
+            chains.push(chain.clone());
+            let app = crate::api::router(crate::api::Node::new(chain, None, vec![], Default::default()));
+            tokio::spawn(async move { axum::serve(l, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap() });
+        }
+        let (a, f) = (chains[0].clone(), chains[4].clone());
+        let a_url = crate::chain::http_url(&g.validators[0].http_addr);
+        assert!(f.lock().me().is_none(), "F is a full node: it signs nothing");
+
+        let client = reqwest::Client::new();
+        let joiner = |peer: String| {
+            let (client, g) = (client.clone(), g.clone());
+            async move {
+                let history = crate::snapshot::fetch_history(&client, &peer, 0, 2, &Default::default()).await?;
+                verify_history(&g, &history, &Root::genesis(&g), 2).map(|(set, _)| set)
+            }
+        };
+        let short = "set change at epoch 2 has 3 valid handoff signatures, needs 4";
+
+        // As it was: F syncs from the chain's nodes (what `join` wrote), and A asks its peers and
+        // the recorded addresses, F's among them. Nobody asks D's validator, round after round.
+        let me = a.lock().me().unwrap();
+        let a_peers = http_peers(&g, &[], Some(&me));
+        assert!(!a_peers.contains(&d_private) && !a_peers.contains(&f_url));
+        let (a_live, f_live) = (a.lock().live.clone(), f.lock().live.clone());
+        let exchanges = [tokio::spawn(exchange_epochs(f.clone(), http_peers(&g, &[], None))), tokio::spawn(exchange_epochs(a.clone(), a_peers.clone()))];
+        // A round takes well under a second here.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        exchanges.iter().for_each(|e| e.abort());
+        assert_eq!((f_live.epochs().proven_through(), a_live.epochs().proven_through()), (1, 1), "nobody could have D's signature");
+        for peer in [&f_url, &a_url] {
+            let e = joiner(peer.clone()).await.unwrap_err();
+            assert!(format!("{e:#}").contains(short), "{e:#}");
+        }
+
+        // As setup runs it now: the chain's nodes, then the validator beside it.
+        let f_peers = http_peers(&g, &[a_url.clone(), d_private.clone()], None);
+        let exchange = tokio::spawn(exchange_epochs(f.clone(), f_peers));
+        // Its first round starts at once and takes well under a second here.
+        for _ in 0..200 {
+            if f_live.epochs().proven_through() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        exchange.abort();
+        let held = f_live.epochs();
+        assert_eq!(held.proven_through(), 2, "F never collected D's handoff signature from the validator beside it: it holds signers {:?} of the change at epoch 2", held.proofs.get(&2).map(|p| p.keys().collect::<Vec<_>>()));
+        assert_eq!(joiner(f_url.clone()).await.unwrap(), s2, "a joiner verifies F's history through the change");
+        // And A, asking as before, finds it at F.
+        let again = tokio::spawn(exchange_epochs(a.clone(), a_peers));
+        for _ in 0..200 {
+            if a_live.epochs().proven_through() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        again.abort();
+        assert_eq!(a_live.epochs().proven_through(), 2, "A never collected D's handoff signature from F, the address the chain records for D");
+        assert_eq!(joiner(a_url).await.unwrap(), s2, "a joiner verifies A's history through the change");
+        drop((a, f, chains));
+        std::fs::remove_dir_all(root).ok();
+    }
+
     /// The validators asked for handoff signatures: for each change short of a quorum, the outgoing
     /// members whose signature it lacks first, then everyone else in the sets involved and the
     /// newest set; each once. Nobody once every change is proven.
