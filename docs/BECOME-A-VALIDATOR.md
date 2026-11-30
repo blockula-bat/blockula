@@ -62,7 +62,7 @@ It asks for the chain's node and genesis hash, then:
 1. checks the node reports exactly that genesis hash, and stops if it doesn't;
 2. works out how the chain's validators reach each other from the addresses they publish, and this machine's address on it: its Tailscale IP on a tailnet chain, its home network IP on a home-network chain, or on an internet chain the DNS name or public IP (or relay) you give it;
 3. makes the validator's key in `~/.blockula/<chain id>-validator/validator.key` (mode 600), once;
-4. on an internet chain, sets up your full node too (`~/.blockula/<chain id>`, port 7171), which the chain publishes as your validator's HTTP address, while the validator's own API stays on this machine;
+4. on an internet chain, sets up your full node too (`~/.blockula/<chain id>`, port 7171), which the chain publishes as your validator's HTTP address, while the validator's own API stays on this machine (the full node asks it for the handoff signatures it makes, with `--peer-http`, so the rest of the chain can fetch them);
 5. takes the bond from the chain's faucet; on a chain without one, it prints the command for the owner to send it, and waits;
 6. runs the node in the background: a launchd agent on a Mac (it starts when you log in, restarts after a crash, and keeps the Mac from idle sleep while it runs) or a systemd user service on Linux. It never restarts a node that stopped on purpose (a halt, an upgrade it needs, slashing protection);
 7. waits for the node to sync, signs `blockula validator register`, and prints the exact `approve` or `admit` command to send the chain's owner, and how to see its logs, stop it and start it. All of that is also in `~/.blockula/<chain id>-validator/README.md`.
@@ -129,7 +129,8 @@ sudo -u blockula blockula validator init --home /var/lib/blockula/validator \
 
 # Your own full node of the chain, which the chain publishes as your validator's HTTP address.
 # Once it logs that it's following the chain, press Ctrl-C: it has joined, and the service below runs it.
-sudo -u blockula blockula join --genesis <node> --genesis-hash <hash> --home /var/lib/blockula/full --bind 0.0.0.0
+sudo -u blockula blockula join --genesis <node> --genesis-hash <hash> --home /var/lib/blockula/full --bind 0.0.0.0 \
+  --peer-http <node> --peer-http http://127.0.0.1:7070
 ```
 
 Then two services, `/etc/systemd/system/blockula-validator.service`:
@@ -154,7 +155,7 @@ LimitNOFILE=65536
 WantedBy=multi-user.target
 ```
 
-and `/etc/systemd/system/blockula-full.service`, the same with `Description=Blockula full node` and `ExecStart=/usr/local/bin/blockula run --home /var/lib/blockula/full --bind 0.0.0.0`. Then:
+and `/etc/systemd/system/blockula-full.service`, the same with `Description=Blockula full node` and `ExecStart=/usr/local/bin/blockula run --home /var/lib/blockula/full --bind 0.0.0.0 --peer-http <node> --peer-http http://127.0.0.1:7070`. The two `--peer-http` matter: each time the validator set changes, the outgoing validators sign a handoff, new nodes check a quorum of those signatures before they sync past the change, and they ask for yours at the HTTP address the chain publishes for you, which is this full node. Only it can reach your validator's private API (`http://127.0.0.1:7070`) to fetch them, and since `--peer-http` replaces the node's default peers, `<node>` is named too. Then:
 
 ```bash
 sudo systemctl daemon-reload && sudo systemctl enable --now blockula-full blockula-validator
@@ -189,7 +190,8 @@ Steps, with `<your host>` your dynamic DNS name (or public IP):
    Or by hand, as on the VPS above with `<your host>` in place of `<server IP>` (on a Mac, as your own user, with homes under `~/.blockula/`, kept running in two terminals or with `launchd`):
 
    ```bash
-   blockula join --genesis <node> --genesis-hash <hash> --home ~/.blockula/<id> --bind 0.0.0.0
+   blockula join --genesis <node> --genesis-hash <hash> --home ~/.blockula/<id> --bind 0.0.0.0 \
+     --peer-http <node> --peer-http http://127.0.0.1:7070
    blockula validator init --home ~/.blockula/<id>-validator --genesis <node> --genesis-hash <hash> \
      --public-p2p-addr <your host>:30300 --public-http-addr http://<your host>:7171
    blockula wallet faucet --to <your validator address> --rpc <node>
@@ -278,7 +280,8 @@ Your validator still dials other validators directly from home, so they see your
    Or by hand:
 
    ```bash
-   blockula join --genesis <node> --genesis-hash <hash> --home ~/.blockula/<id> --bind 0.0.0.0
+   blockula join --genesis <node> --genesis-hash <hash> --home ~/.blockula/<id> --bind 0.0.0.0 \
+     --peer-http <node> --peer-http http://127.0.0.1:7070
    blockula validator init --home ~/.blockula/<id>-validator --genesis <node> --genesis-hash <hash> \
      --public-p2p-addr <relay host>:30300 --public-http-addr http://<relay host>:7171
    blockula wallet faucet --to <your validator address> --rpc <node>

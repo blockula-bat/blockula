@@ -1,0 +1,13 @@
+{
+  "chain_id": "blockula-demo-2",
+  "genesis_hash": "e712d9376917f0c9d10c164fa7c1a53fef7c8dc1c24100e7924037d0250f705e",
+  "checkpoints": [
+    {
+      "height": 904199,
+      "hash": "1e2d36d0a9a6c1ee7bef54b3daf0295bc2aac7de3e91522bcd93b5ca0be7ad24",
+      "set_hash": "13e9dd5b32f3ef6a4af43a05d1138c5ed083da8a3a0c2d4e28b644e7675f271c",
+      "timestamp_ms": 1796005248292
+    }
+  ],
+  "note": "blockula-demo-2: pinned after its launch (scripts/pin-network.sh). Each release appends a recent checkpoint (docs/OPERATIONS.md, Checkpoints in releases)."
+}

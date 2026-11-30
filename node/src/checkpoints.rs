@@ -50,7 +50,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 /// The embedded trust files, one per known chain id. A new chain gets a file here (and a line).
-const EMBEDDED: &[&str] = &[include_str!("../checkpoints/blockula-1.json"), include_str!("../checkpoints/blockula-testnet-2.json")];
+const EMBEDDED: &[&str] = &[include_str!("../checkpoints/blockula-1.json"), include_str!("../checkpoints/blockula-testnet-2.json"), include_str!("../checkpoints/blockula-demo-2.json")];
 
 /// A block a node trusts without verifying it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -626,7 +626,17 @@ pub async fn fetch(peers: &[String], height: Option<u64>, pinned: Option<&str>) 
             }
             _ => trusted.clone(),
         };
-        let set = epochs::verify_from(&g, &reg, &root, epoch).with_context(|| format!("{u}: validator-set history through epoch {epoch} (just after a boundary, its handoff signatures may still be arriving; retry, or pass an older --height)"))?;
+        let set = epochs::verify_from(&g, &reg, &root, epoch).with_context(|| {
+            // A change short of its quorum long after its boundary stays short (issue #223: the
+            // signatures never reached the network), and an older --height doesn't get past it.
+            let proven = reg.proven_through();
+            let why = if proven.saturating_add(1) < epoch {
+                format!("{u} holds a quorum of handoff signatures through epoch {proven} only (`proven_through` in its /api/epochs), so it proves no set after that one. A checkpoint past it has to be taken by hand: at a height at or after the newest set change, its block hash and validator set agreed by nodes of independent operators. It pins the set of the epoch after its height, and a snapshot is checked against the set of the epoch before its own, so take it one epoch boundary back from the newest")
+            } else {
+                "just after a boundary, its handoff signatures may still be arriving; retry, or pass an older --height".into()
+            };
+            format!("{u}: validator-set history through epoch {epoch} ({why})")
+        })?;
         let cp = Checkpoint { height, hash, set_hash: Some(hex::encode(epochs::set_hash(&set))), timestamp_ms };
         match &agreed {
             Some((first, c)) if *c != cp => bail!("peers disagree at #{height}: {first} says {}, {u} says {}", c.to_flag(), cp.to_flag()),

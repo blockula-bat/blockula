@@ -218,6 +218,9 @@ pub struct SetupPlan {
     pub full_port: Option<u16>,
     pub home: PathBuf,
     pub full_home: Option<PathBuf>,
+    /// The nodes the full node syncs from: the node setup was given, then the genesis validators'
+    /// (what `blockula join` writes to its join.json).
+    pub full_peers: Vec<String>,
     pub service: ServiceKind,
     /// `--bond`, in the chain's units, as given.
     pub bond: Option<String>,
@@ -282,7 +285,21 @@ impl SetupPlan {
     /// `blockula run`'s arguments for the full node, on an internet chain.
     pub fn full_args(&self) -> Option<Vec<String>> {
         let (home, port) = (self.full_home.as_ref()?, self.full_port?);
-        Some(vec!["run".into(), "--home".into(), home.display().to_string(), "--bind".into(), self.any_iface().into(), "--port".into(), port.to_string()])
+        let mut a = vec!["run".into(), "--home".into(), home.display().to_string(), "--bind".into(), self.any_iface().into(), "--port".into(), port.to_string()];
+        // The chain publishes this full node as the validator's HTTP address, so it's where the
+        // other nodes ask for the validator's handoff signatures, and the validator's own API is
+        // private: only this node can ask it (issue #223; without them a set change the validator
+        // must sign for stays unproven, and no new node syncs past it). `--peer-http` replaces
+        // the peers `join` wrote, so they're named again, first: sync and forwarding go to them
+        // as before, and to the validator only when none of them answers.
+        let mut peers = self.full_peers.clone();
+        if !peers.contains(&self.local_rpc()) {
+            peers.push(self.local_rpc());
+        }
+        for peer in peers {
+            a.extend(["--peer-http".into(), peer]);
+        }
+        Some(a)
     }
 
     /// The node's services: the validator's, and on an internet chain the full node's.
@@ -422,6 +439,12 @@ pub fn plan<R: BufRead, W: Write>(mut p: Option<&mut Prompter<R, W>>, a: &SetupA
         Reach::Internet => (Some(free(7171, &[p2p_port, http_port])?), Some(base.join(info.chain_id()))),
         _ => (None, None),
     };
+    let mut full_peers = vec![info.node.trim_end_matches('/').to_string()];
+    for u in crate::node::http_peers(&info.genesis, &[], None) {
+        if !full_peers.contains(&u) {
+            full_peers.push(u);
+        }
+    }
     let service = match (service, p) {
         _ if a.foreground => ServiceKind::Foreground,
         (ServiceKind::Foreground, _) => ServiceKind::Foreground,
@@ -450,6 +473,7 @@ pub fn plan<R: BufRead, W: Write>(mut p: Option<&mut Prompter<R, W>>, a: &SetupA
         full_port,
         home,
         full_home,
+        full_peers,
         service,
         bond: a.bond.clone(),
         min_bond: info.min_bond(),
@@ -1097,7 +1121,11 @@ mod tests {
         assert_eq!((plan.reach, plan.host.as_str(), plan.relay), (Reach::Internet, "ghoul.duckdns.org", false));
         assert_eq!((plan.p2p_addr(), plan.http_addr()), ("ghoul.duckdns.org:30300".to_string(), "http://ghoul.duckdns.org:7171".to_string()));
         assert_eq!(plan.validator_args()[3..], ["--port", "7070", "--p2p-bind", "0.0.0.0"]);
-        assert_eq!(plan.full_args().unwrap()[3..], ["--bind", "0.0.0.0", "--port", "7171"]);
+        // The full node asks the validator beside it (for its handoff signatures: nobody else can),
+        // after the peers `join` gave it, which --peer-http would otherwise replace.
+        let genesis_http = crate::chain::http_url(&i.genesis.validators[0].http_addr);
+        assert_ne!(genesis_http, plan.local_rpc());
+        assert_eq!(plan.full_args().unwrap()[3..], ["--bind", "0.0.0.0", "--port", "7171", "--peer-http", "http://100.64.0.1:7070", "--peer-http", &genesis_http, "--peer-http", "http://127.0.0.1:7070"]);
         assert_eq!(plan.units().iter().map(|u| u.systemd.as_str()).collect::<Vec<_>>(), ["blockula-friends-validator.service", "blockula-friends-full.service"]);
         let s = plan.summary();
         assert!(s.iter().any(|(k, v)| *k == "Open to the internet" && v.contains("TCP 30300 and 7171") && v.contains("router")), "{s:?}");
