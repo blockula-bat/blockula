@@ -6,7 +6,7 @@ Blockula signs everything with ML-DSA-65, and since protocol v1 its network traf
 |---|---|---|---|
 | Validator ↔ validator (p2p) | **Hybrid X25519 + ML-KEM-768**, one fixed suite | ML-DSA-65 | ChaCha20-Poly1305 |
 | Node → HTTPS (GitHub checks, `join`, tx forwarding, sync) | `X25519MLKEM768` offered first; X25519 if the server lacks it | WebPKI certificates (classical) | TLS 1.3 AEAD |
-| Users → public RPC | Whatever the TLS edge negotiates (see [Public RPC](#public-rpc-inbound-https)) | WebPKI certificates (classical) | TLS 1.3 AEAD |
+| Users → public RPC | A hosted chain (`deploy/host-chain.sh`): `X25519MLKEM768` first, X25519 for clients without it. Elsewhere, whatever the TLS edge negotiates (see [Public RPC](#public-rpc-inbound-https)) | WebPKI certificates (classical) | TLS 1.3 AEAD |
 
 ## Threat model
 
@@ -117,10 +117,44 @@ Cost, from `cargo test --manifest-path node/Cargo.toml --release -p commonware-s
 The node serves plain HTTP; TLS is terminated in front of it, so whether a user's connection is post-quantum depends on that edge. Measured on 2026-10-14 with a client offering `X25519MLKEM768`: the Fly.io edge in front of the public testnet's node (`*.fly.dev`) negotiated **X25519**, while the wallet's Vercel origin negotiated `X25519MLKEM768`. Operators running a public RPC can:
 
 1. **Use an edge that negotiates `X25519MLKEM768`.** Cloudflare's proxy and Vercel do by default for clients that offer it.
-2. **Terminate TLS in a proxy they run.** Caddy (Go 1.24+ enables `X25519MLKEM768` by default), or nginx/HAProxy on OpenSSL 3.5+ (e.g. nginx `ssl_ecdh_curve X25519MLKEM768:X25519;`). On Fly this means a raw TCP service on 443 (no `tls` handler), so Fly's proxy passes the connection through instead of terminating it.
+2. **Terminate TLS in a proxy they run.** Caddy (Go 1.24+ enables `X25519MLKEM768` by default), or nginx/HAProxy on OpenSSL 3.5+ (e.g. nginx `ssl_ecdh_curve X25519MLKEM768:X25519;`). On Fly this means a raw TCP service on 443 (no `tls` handler), so Fly's proxy passes the connection through instead of terminating it. **This is what a hosted chain does** ([below](#hosted-chains-caddy-in-the-machine)).
 3. **Terminate TLS in the node** with rustls on the same aws-lc-rs provider. Not built yet: it needs certificate management (ACME).
 
-Check an endpoint with OpenSSL 3.5+: `openssl s_client -connect host:443 -groups X25519MLKEM768:X25519 </dev/null 2>&1 | grep -i 'negotiated.*group'`, or fetch `/cdn-cgi/trace` behind Cloudflare.
+Check an endpoint with OpenSSL 3.5+: `openssl s_client -connect host:443 -groups X25519MLKEM768:X25519 </dev/null 2>&1 | grep -iE 'negotiated.*group|temp key'` (a hybrid handshake prints `Negotiated TLS1.3 group: X25519MLKEM768`; a classical one names its group there or, in newer versions, only in `Peer Temp Key: X25519, 253 bits`), or fetch `/cdn-cgi/trace` behind Cloudflare.
+
+#### Hosted chains: Caddy in the machine
+
+A chain hosted with [`deploy/host-chain.sh`](../deploy/README.md) terminates its own HTTPS, so its users' connections are keyed with `X25519MLKEM768` whenever their client offers it (current browsers, OpenSSL 3.5+, rustls with `prefer-post-quantum`), and with X25519 otherwise.
+
+**Before** (measured 2026-12-03 against `demo.blockula.app`, with OpenSSL 3.5.9 and 4.1.0): Fly's edge terminated TLS (`handlers = ["tls", "http"]` on 443). Offered `X25519MLKEM768:X25519`, it negotiated **X25519** over TLS 1.3; offered `X25519MLKEM768` alone, it refused the handshake (alert 40, handshake failure). `blockula.app` on Vercel negotiated `X25519MLKEM768` the same day. Fly's edge has no setting for it.
+
+**Now**, in the configuration `host-chain.sh` deploys:
+
+```
+client ──TLS 1.3: X25519MLKEM768, or X25519──▶ :443
+   Fly's proxy: raw TCP (handlers = ["proxy_proto"], PROXY v2), no TLS handler
+      ──▶ :8443 in the machine: Caddy 2.11.9 (deploy/hosted/Caddyfile)
+             certificate from Let's Encrypt over TLS-ALPN-01, kept in /data/caddy
+             Fly-Client-IP := the PROXY header's client address
+             ──▶ 127.0.0.1:7070: the node, plain HTTP as before
+```
+
+- **Key exchange.** Caddy's `curves` are `x25519mlkem768 x25519 secp256r1 secp384r1`, in that order of preference: the hybrid group for every client that offers it, and the classical ones so nothing that connected before is turned away. TLS 1.2 stays allowed for the same reason (it has no hybrid group). There's no HTTP/3: it would need UDP 443.
+- **What didn't move.** Port 80 (Fly redirects it to HTTPS) and plain HTTP on 7070, the address the genesis publishes for nodes that sync from this one, still go through Fly's HTTP handler to the node; p2p on 30300 is untouched. The machine's only health check is still the node's `/api/status` on 7070, and Caddy has none: a certificate or proxy failure can take HTTPS down, but never restarts a validator. `deploy/entrypoint.sh` starts Caddy only when `TLS_PROXY=caddy`, restarts it if it exits, and runs the node the same with or without it (`deploy/test-deploy.sh` holds it to that).
+- **Rate limits.** Fly's HTTP handler no longer sees 443, so it no longer sets `Fly-Client-IP` there. Fly sends the client's address in a PROXY v2 header instead, which Caddy accepts only from private networks (Fly's proxy; never from an arbitrary peer on 8443) and writes into `Fly-Client-IP`, replacing whatever the client sent. The node's `--client-ip-header fly-client-ip` reads it as before.
+- **Certificates.** Caddy's ACME account is `TLS_ACME_EMAIL`, which `host-chain.sh` requires. It answers TLS-ALPN-01 on the same listener; the HTTP challenge is off because port 80 isn't Caddy's. Certificates and the account key live on the volume (`/data/caddy`, mode 700), so a restart or an upgrade doesn't ask for new ones.
+- **Supply chain.** The image fetches Caddy's official release archive by version and SHA-256 (`deploy/hosted/Dockerfile`; `scripts/check-pins.sh` holds the pair), like the node's own archive.
+- **The way back.** `TLS_PROXY=fly deploy/host-chain.sh` (same settings otherwise) deploys the configuration from before: Fly's edge terminates TLS with the certificate Fly already holds for the domain, and Caddy isn't started. Classical key exchange only.
+
+After a deploy, check it from a machine with OpenSSL 3.5 or newer:
+
+```bash
+deploy/verify-pq-tls.sh demo.blockula.app
+```
+
+It expects `X25519MLKEM768` when the client offers it alone or first, `X25519` when the client offers only that, TLS 1.3, the port 80 redirect, `/api/health`, `/api/status` and `/wallet/` over HTTPS, and `/api/health` over plain HTTP on 7070. It only reads. Until a chain is redeployed with this release's `host-chain.sh`, the first check fails as measured above.
+
+What this doesn't change: the certificate is still a classical WebPKI one (an attacker with a quantum computer at the time of the connection could impersonate the server; recorded traffic stays private), `deploy/host-validator.sh`'s validators and `deploy/launch.sh`'s public node still sit behind Fly's edge, and plain HTTP on 7070 is plain.
 
 ## Operations
 
