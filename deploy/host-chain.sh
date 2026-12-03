@@ -49,6 +49,9 @@
 #   5. asks Fly for DOMAIN's certificate (the one TLS_PROXY=fly serves; Caddy gets its own from
 #      Let's Encrypt once DNS points here, over TLS-ALPN-01 on 443, and keeps it on the volume) and
 #      prints the DNS records to add and the chain directory listing (chains/<chain id>.json).
+#      On a chain's first deploy Caddy starts before those records exist, so its first tries at a
+#      certificate fail and it waits longer before each next one: once DNS answers, restarting the
+#      machine makes it try at once (deploy/README.md).
 #
 # The machine's only health check is the node's /api/status on 7070, whoever terminates TLS: a
 # Caddy or certificate failure never restarts the validator. After a deploy,
@@ -61,7 +64,8 @@ die() { echo "host-chain: $*" >&2; exit 1; }
 source "$here/host-chain-config.sh"
 
 : "${NAME:?NAME is required}" "${TOKEN:?TOKEN is required}" "${CHAIN_ID:?CHAIN_ID is required}" "${DOMAIN:?DOMAIN is required}"
-# TLS_PROXY and, for Caddy, TLS_ACME_EMAIL: asked for before anything is fetched or made.
+# DOMAIN's shape, TLS_PROXY and, for Caddy, TLS_ACME_EMAIL: asked for before anything is fetched
+# or made.
 host_chain_tls_settings || die "nothing was changed"
 DESCRIPTION=${DESCRIPTION:-}
 APP=${APP:-blockula-$CHAIN_ID}
@@ -74,7 +78,6 @@ HOSTED_DIR=${HOSTED_DIR:-$HOME/.config/blockula/hosted/$CHAIN_ID}
 REPO=jackdishman/blockula
 ARCHIVE=blockula-x86_64-unknown-linux-gnu.tar.gz
 for t in fly gh jq curl blockula; do command -v "$t" >/dev/null || die "needs $t"; done
-case "$DOMAIN" in *://* | */* | *:*) die "DOMAIN is a bare host name, like chain.example.org" ;; esac
 
 # 1. The release, verified.
 VERSION=${VERSION:-$(gh release view -R "$REPO" --json tagName -q .tagName)}
@@ -154,9 +157,18 @@ fi
 # Caddy needs no waiting. (Fly validates it over port 80, which stays Fly's.)
 fly certs show "$DOMAIN" -a "$APP" >/dev/null 2>&1 || fly certs add "$DOMAIN" -a "$APP" >/dev/null
 if [ "$TLS_PROXY" = caddy ]; then
-  cert_note="then Caddy gets its certificate from Let's Encrypt within a minute or so; check with deploy/verify-pq-tls.sh $DOMAIN"
+  cert_note="then Caddy gets its certificate from Let's Encrypt; check with deploy/verify-pq-tls.sh $DOMAIN"
+  dns_note="
+If these records are new, Caddy has already tried for its certificate without them, and waits
+longer before each next try (a minute at first, hours after many). Once DNS answers, HTTPS
+follows on its own; to have it at once, restart the machine (the validator restarts with it):
+  fly machine restart <machine id> -a $APP    # the id: fly machine list -a $APP
+Until then http://$DOMAIN:7070 answers. https://$APP.fly.dev doesn't, now or later: the
+certificate is $DOMAIN's alone.
+"
 else
   cert_note="then Fly issues its certificate: fly certs check $DOMAIN -a $APP"
+  dns_note=""
 fi
 cat <<EOF
 
@@ -165,7 +177,7 @@ cat <<EOF
 DNS for $DOMAIN ($cert_note):
   A     $DOMAIN  $IPV4
   AAAA  $DOMAIN  $IPV6
-
+$dns_note
 Its wallet: https://$DOMAIN/wallet/   Explorer: https://$DOMAIN/
 Their own node: blockula join --genesis https://$DOMAIN --genesis-hash $GENESIS_HASH
 

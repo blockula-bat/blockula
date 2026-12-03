@@ -7,7 +7,9 @@
 # TLS_PROXY=caddy (host-chain.sh sets it): Fly passes port 443 through and Caddy terminates TLS
 # with X25519MLKEM768 first (deploy/hosted/Caddyfile, docs/PQ-TRANSPORT.md). It's the official
 # linux/amd64 release archive, refused unless it has the SHA-256 below (check-pins.sh holds the
-# version and the hash together: bump both, from the release's checksums).
+# version and the hash together: bump both, from the release's checksums). The build has that
+# Caddy read the Caddyfile (`caddy adapt`: no network, nothing written), so a line this version
+# doesn't take stops the image here, not a validator's HTTPS after a deploy.
 FROM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS fetch
 ARG VERSION
 ARG SHA256
@@ -32,6 +34,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=fetch /blockula /usr/local/bin/blockula
 COPY --from=fetch /caddy /usr/local/bin/caddy
 COPY deploy/hosted/Caddyfile /etc/caddy/Caddyfile
+# Stand-ins for what the entrypoint sets at run time (the rest have defaults in the file).
+RUN TLS_DOMAIN=build.invalid TLS_ACME_EMAIL=build@build.invalid \
+    caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile > /dev/null
 COPY deploy/entrypoint.sh /entrypoint.sh
 # The entrypoint starts as root only to fix volume ownership, then drops to the `blockula` user.
 ENTRYPOINT ["/entrypoint.sh"]

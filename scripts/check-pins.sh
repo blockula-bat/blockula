@@ -93,6 +93,8 @@ grep -qF 'https://github.com/caddyserver/caddy/releases/download/$CADDY_VERSION/
 grep -qF 'echo "$CADDY_SHA256  /caddy.tar.gz" | sha256sum -c -' deploy/hosted/Dockerfile || bad "deploy/hosted/Dockerfile must check Caddy's archive against CADDY_SHA256"
 # shellcheck disable=SC2016
 grep -qF 'echo "$SHA256  /blockula.tar.gz" | sha256sum -c -' deploy/hosted/Dockerfile || bad "deploy/hosted/Dockerfile must check the release archive against SHA256"
+# The image's build has that Caddy read the Caddyfile it ships.
+grep -qF 'caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile' deploy/hosted/Dockerfile || bad "deploy/hosted/Dockerfile must have its Caddy read the Caddyfile at build time (caddy adapt)"
 # scripts/install-caddy.sh (the same archive, for checks) takes both from the Dockerfile.
 grep -qF "sed -nE 's/^ARG CADDY_SHA256=//p' deploy/hosted/Dockerfile" scripts/install-caddy.sh || bad "scripts/install-caddy.sh must take Caddy's sha256 from deploy/hosted/Dockerfile"
 # shellcheck disable=SC2016

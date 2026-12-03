@@ -21,6 +21,13 @@ HOST_CHAIN_TLS_PORT=8443
 
 # Settles TLS_PROXY and checks what it needs; prints a refusal and returns 1 otherwise.
 host_chain_tls_settings() {
+  # DOMAIN goes into the machine's configuration and (as TLS_DOMAIN) Caddy's verbatim: one host
+  # name, whoever terminates TLS. No wildcard: the certificate is for this one name.
+  case "${DOMAIN:-}" in
+    *[!A-Za-z0-9.-]* | "" | .* | *. | -* | *..*) echo "DOMAIN is a bare host name, like chain.example.org, not ${DOMAIN:-nothing}" >&2; return 1 ;;
+    *.*) ;;
+    *) echo "DOMAIN is a bare host name, like chain.example.org, not $DOMAIN" >&2; return 1 ;;
+  esac
   TLS_PROXY=${TLS_PROXY:-caddy}
   case "$TLS_PROXY" in
     fly) return 0 ;;
