@@ -195,6 +195,24 @@ run "built-in key id other than BLOCKULA_RELEASE_KEY_ID: refused" refuses "isn't
 run "built-in key id equal to BLOCKULA_RELEASE_KEY_ID: installs" installs "from BLOCKULA_RELEASE_KEY_ID" BLOCKULA_RELEASE_KEY_ID="$KEY" "$WITH_VERIFIER"
 script=$T/install-no-key.sh
 
+# Revoked release keys (BLOCKULA_REVOKED_KEY_IDS, from a channel GitHub doesn't control): the key
+# id an install would trust, given or built in, is refused before anything is downloaded.
+sig "$T/release" good
+run "revoked key id given: refused" refuses "Release key $KEY (from BLOCKULA_RELEASE_KEY_ID) is revoked" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="$KEY" "$WITH_VERIFIER"
+run "revoked key id among several (commas, spaces, upper case): refused" refuses "is revoked" BLOCKULA_RELEASE_KEY_ID="$KEY" \
+  BLOCKULA_REVOKED_KEY_IDS="$OTHER_KEY, $(printf %s "$KEY" | tr a-f A-F) $OTHER_KEY" "$WITH_VERIFIER"
+run "revoked key id, a mirror that isn't there: refused before any download" refuses "is revoked" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="$KEY" BLOCKULA_RELEASE_URL="file://$T/nowhere"
+run "another key id revoked: installs" installs "release signature" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="$OTHER_KEY" "$WITH_VERIFIER"
+run "an empty revoked list: installs" installs "release signature" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS=" , " "$WITH_VERIFIER"
+run "a malformed revoked key id: refused" refuses "64 hex characters" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="${KEY%??}" "$WITH_VERIFIER"
+run "a revoked key id that isn't hex: refused" refuses "64 hex characters" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="revoked" "$WITH_VERIFIER"
+run "no key id, a revoked list: nothing to refuse" installs "Verified: build provenance" BLOCKULA_REVOKED_KEY_IDS="$KEY"
+script=$T/install-with-key.sh
+run "built-in key id revoked: refused" refuses "Release key $KEY (built into this script) is revoked" BLOCKULA_REVOKED_KEY_IDS="$KEY" "$WITH_VERIFIER"
+run "built-in key id revoked, no verifier: refused (no loud-warning install)" refuses "is revoked" BLOCKULA_REVOKED_KEY_IDS="$KEY"
+run "built-in key id, another one revoked: installs" installs "built into this script" BLOCKULA_REVOKED_KEY_IDS="$OTHER_KEY" "$WITH_VERIFIER"
+script=$T/install-no-key.sh
+
 # A tampered archive.
 sig "$T/release" none
 { echo "# blockula-release v9.9.9"; echo "00$(head -c 62 /dev/zero | tr '\0' 0)  blockula-$target.tar.gz"; } > "$T/release/checksums.txt"

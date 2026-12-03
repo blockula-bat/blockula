@@ -16,7 +16,11 @@
 //      signature: a missing or invalid .sig is fatal. Leaving the .sig out is exactly what a
 //      compromised GitHub account or release workflow would do, and it can't forge the offline
 //      signature (audit F69). With no key id (before the key ceremony, nothing pinned) there's
-//      nothing to check it against, so it's skipped.
+//      nothing to check it against, so it's skipped. A key id revoked on this machine
+//      ($BLOCKULA_HOME/revoked-release-keys, written by `blockula release pin --revocation`) or
+//      named in BLOCKULA_REVOKED_KEY_IDS is refused before anything is downloaded; install_node
+//      fetches no revocation list itself (docs/OPERATIONS.md "If the release key is lost or
+//      compromised").
 // install_node installs to a path of its own ($BLOCKULA_HOME/mcp-bin/blockula), never over the
 // binary `blockula release install` puts in $BLOCKULA_HOME/bin (audit
 // review-r3-integrate-compose-1).
@@ -84,6 +88,46 @@ export function readReleasePin(file: string): string | null {
   if (!/^[0-9a-f]{64}$/.test(k)) throw new Error(`${file} isn't a release key id pin: fix it or remove it; not installing`);
   return k;
 }
+/** The revoked release key ids `blockula release pin --revocation` records (release_cli.rs REVOKED_FILE), in $BLOCKULA_HOME. */
+export const REVOKED_FILE = "revoked-release-keys";
+
+/**
+ * The release key ids revoked on this machine: the ones in `file` (one 64-hex id per line, same
+ * rules as release_cli.rs: a file that isn't such a list, or that the group or others can write,
+ * is an error, never ignored) and the ones in BLOCKULA_REVOKED_KEY_IDS (`given`, separated by
+ * commas or spaces, any case).
+ */
+export function readRevokedReleaseKeys(file: string, given?: string): Set<string> {
+  const ids = new Set<string>();
+  for (const k of (given ?? "").split(/[\s,]+/).filter(Boolean)) {
+    if (!/^[0-9a-fA-F]{64}$/.test(k)) throw new Error("BLOCKULA_REVOKED_KEY_IDS must hold release key ids (64 hex characters each); not installing");
+    ids.add(k.toLowerCase());
+  }
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return ids;
+    throw new Error(`reading ${file}: ${(e as Error).message}`);
+  }
+  if (process.platform !== "win32") {
+    const mode = statSync(file).mode;
+    if (mode & 0o022) throw new Error(`${file} is writable by others (mode ${(mode & 0o777).toString(8)}), so a revocation could have been taken out of it: chmod 600 it once you've checked it; not installing`);
+  }
+  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    if (!/^[0-9a-f]{64}$/.test(line)) throw new Error(`${file} isn't a list of revoked release key ids (one 64-hex id per line): fix it; not installing`);
+    ids.add(line);
+  }
+  return ids;
+}
+
+/** Throws if `keyId` (the release key install_node would trust) is revoked. */
+export function refuseRevokedReleaseKey(keyId: string, revoked: Set<string>): void {
+  if (keyId && revoked.has(keyId)) {
+    throw new Error(`release key ${keyId} is revoked; not installing. Take the new release key id from a channel GitHub doesn't control (the website, your operators' channel), re-pin it (rm the pin file, then blockula release pin --key-id <new release key id>) and update the MCP (docs/OPERATIONS.md "If the release key is lost or compromised").`);
+  }
+}
+
 /** A release tag. Only these are installed: `v*` tags are admin-only (deploy/github/ruleset-tags.json). */
 export const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
 /** The first line of a release's checksums.txt, before the tag (scripts/release-checksums.sh). */

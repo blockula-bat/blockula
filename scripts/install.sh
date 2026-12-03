@@ -7,6 +7,9 @@
 #      release key id is known, the release signature too),
 #      BLOCKULA_RELEASE_KEY_ID (the release key id to trust, from SECURITY.md, the website or your
 #      operators' channel: never from the release itself; until the key ceremony there is none),
+#      BLOCKULA_REVOKED_KEY_IDS (release key ids you know are revoked, separated by commas or
+#      spaces, from a channel GitHub doesn't control: a release key id in it, built in or given,
+#      is refused),
 #      BLOCKULA_RELEASE_URL (a mirror, or a file:// directory, holding the release's files; needs
 #      BLOCKULA_VERSION; every check below still applies).
 #
@@ -26,6 +29,11 @@
 #      forge the offline signature (audit F49). With no installed verifier the signature can't be
 #      checked at all, so a junk .sig would pass unseen: if you gave BLOCKULA_RELEASE_KEY_ID or
 #      BLOCKULA_REQUIRE_VERIFY=1 the script refuses; otherwise it installs with a loud warning.
+# A revoked release key: this script fetches no revocation list (an unverified one from the network
+# would let anyone switch a key off, and whoever controls the release controls what it serves).
+# The installed blockula that checks the signature refuses keys revoked on this machine (`blockula
+# release pin --revocation`, docs/OPERATIONS.md "If the release key is lost or compromised"), and
+# BLOCKULA_REVOKED_KEY_IDS refuses them here, before anything is downloaded.
 # The checks add up (each refuses a release it fails), and the script prints which ran.
 #
 # This script comes from the release too, and a compromised GitHub account or release workflow
@@ -61,6 +69,18 @@ if [ -n "$GIVEN_KEY_ID" ] && [ -n "$BUILTIN_KEY_ID" ] && [ "$GIVEN_KEY_ID" != "$
 fi
 if [ -n "$GIVEN_KEY_ID" ]; then RELEASE_KEY_ID=$GIVEN_KEY_ID; key_source="from BLOCKULA_RELEASE_KEY_ID"
 else RELEASE_KEY_ID=$BUILTIN_KEY_ID; key_source="built into this script"; fi
+
+# Revoked keys (BLOCKULA_REVOKED_KEY_IDS, each a key id as above): the key id this install would
+# trust must not be one.
+for revoked in $(printf %s "${BLOCKULA_REVOKED_KEY_IDS:-}" | tr ',' ' '); do
+  revoked=$(hex_key "$revoked")
+  if [ -n "$RELEASE_KEY_ID" ] && [ "$revoked" = "$RELEASE_KEY_ID" ]; then
+    echo "✗ Release key $RELEASE_KEY_ID ($key_source) is revoked (BLOCKULA_REVOKED_KEY_IDS); refusing to install." >&2
+    echo "  Take the new release key id from a channel GitHub doesn't control (the website, your operators' channel)" >&2
+    echo "  and install a release it signed: docs/OPERATIONS.md \"If the release key is lost or compromised\"." >&2
+    exit 1
+  fi
+done
 
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) target=aarch64-apple-darwin ;;
