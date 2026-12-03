@@ -1,0 +1,73 @@
+# The TLS front end of a hosted chain (deploy/host-chain.sh), run beside the node by
+# deploy/entrypoint.sh when TLS_PROXY=caddy.
+#
+# Fly passes the domain's port 443 through as raw TCP with a PROXY v2 header to :8443, so the TLS
+# handshake is Caddy's: X25519MLKEM768 first, then the classical groups for clients that don't
+# offer it. The node stays on plain HTTP (127.0.0.1:7070 here; ports 80 and 7070 still reach it
+# through Fly, not through Caddy). docs/PQ-TRANSPORT.md, "Public RPC".
+#
+# From the entrypoint: TLS_DOMAIN, TLS_ACME_EMAIL, TLS_STORAGE, TLS_INTERNAL_PORT, TLS_UPSTREAM.
+{
+	# No admin API, and nothing written outside the storage directory.
+	admin off
+	persist_config off
+	https_port {$TLS_INTERNAL_PORT:8443}
+	# Never bound: nothing is served over HTTP here (Fly's port 80 goes to the node), there are no
+	# redirects to serve and the HTTP challenge is off. Named so it can't default to 80.
+	http_port 8480
+	auto_https disable_redirects
+	email {$TLS_ACME_EMAIL}
+	storage file_system {
+		root {$TLS_STORAGE:/data/caddy}
+	}
+	servers {
+		# HTTP/3 needs UDP 443 and a second Fly service: off, so it isn't advertised either.
+		protocols h1 h2
+		# The PROXY header comes before the TLS handshake, so its wrapper comes before `tls`.
+		# Only Fly's proxy and private networks may speak for a client's address: 8443 is
+		# reachable from the organization's private network, and a header taken from anyone
+		# would let them choose whose rate limit they spend.
+		listener_wrappers {
+			proxy_protocol {
+				timeout 5s
+				allow 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8
+				allow fd00::/8 fe80::/10 ::1/128
+			}
+			tls
+		}
+	}
+}
+
+{$TLS_DOMAIN} {
+	tls {
+		protocols tls1.2 tls1.3
+		# Preference order. The hybrid group first; the rest are Caddy's classical defaults, so a
+		# client without X25519 (some FIPS builds) still connects.
+		curves x25519mlkem768 x25519 secp256r1 secp384r1
+		# TLS-ALPN-01 only, on this listener: port 80 isn't Caddy's.
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	# A transaction is at most 2 MiB + 64 KiB (MAX_TX_BODY_BYTES); the node enforces that itself.
+	request_body {
+		max_size 4MB
+	}
+
+	reverse_proxy {$TLS_UPSTREAM:127.0.0.1:7070} {
+		# The node limits by this header (--client-ip-header fly-client-ip). Fly's HTTP handler
+		# set it on 443 before; here it's the address from the PROXY header, replacing whatever
+		# the client sent. (Setting replaces; a `-Fly-Client-IP` beside it would run after the
+		# set and leave the node with no header at all.)
+		header_up Fly-Client-IP {remote_host}
+		# /api/sync answers up to 32 MiB: streamed, never buffered.
+		flush_interval -1
+		transport http {
+			dial_timeout 5s
+			# Above the node's own 30 s, so the node's answer is the one a slow request gets.
+			read_timeout 90s
+			write_timeout 90s
+		}
+	}
+}
