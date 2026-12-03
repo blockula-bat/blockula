@@ -348,6 +348,14 @@ assert.throws(() => readRevokedReleaseKeys(revokedFile), /writable by others/);
 chmodSync(revokedFile, 0o600);
 writeFileSync(revokedFile, "not a key id\n");
 assert.throws(() => readRevokedReleaseKeys(revokedFile), /isn't a list of revoked release key ids/);
+// A list (or a pin) that's there but can't be read is an error that names the file, never "no list":
+// the text and the mode come from one open file.
+rmSync(revokedFile);
+mkdirSync(revokedFile);
+assert.throws(() => readRevokedReleaseKeys(revokedFile), (e: Error) => e.message.startsWith(`reading ${revokedFile}: `));
+rmSync(pinFile);
+mkdirSync(pinFile);
+assert.throws(() => readReleasePin(pinFile), (e: Error) => e.message.startsWith(`reading ${pinFile}: `));
 rmSync(pinDir, { recursive: true, force: true });
 // install_node's binary has a path of its own, never the one `blockula release install` writes.
 assert.notEqual(binPaths("/h").mcp, binPaths("/h").cli);

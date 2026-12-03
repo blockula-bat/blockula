@@ -869,6 +869,8 @@ Beside each copy of the key sits the key's **revocation statement**, signed at t
    ./release-key-ceremony.sh --out /Volumes/RELEASE-A
    ```
 
+   (With `blockula` beside the script on the stick rather than on `PATH`, add `--bin ./blockula`, here and for every `--check` below.)
+
    It stops if a network interface looks up, runs `blockula release selftest`, writes `blockula keygen`'s output straight into `release-key.json` on the drive (mode 600, never to the terminal, and never over an existing file), prints the **key id** (`blockula release keyid`), signs a throwaway file with the key and verifies the signature against that key id, signs the key's revocation statement, and prints the edits for step 6. `--out` must be an existing directory, so a typo can't put the key on the machine's own disk.
 4. **The second copy.** Mount the second drive, copy the three files, and check the copy by signing with it, not by comparing bytes:
 
@@ -915,7 +917,7 @@ The ceremony signs it in advance, so you normally only fetch it from a drive or 
 - if it's the key the binary was built with, that built-in id stops vouching for anything, so another key can be pinned by hand (otherwise a binary pins only the key it was built with);
 - the MCP's `install_node` reads the same file and refuses the key too.
 
-**What a revocation doesn't do.** Nothing fetches revocations: a list taken from the network unverified would let anyone switch a key off, and whoever controls the release controls what it serves, so a compromised GitHub could simply not serve it. A machine is protected once its operator has recorded the statement (or, for `install.sh` and the MCP, set `BLOCKULA_REVOKED_KEY_IDS`: key ids separated by commas or spaces). Until then, a release signed with the stolen key and served to that machine installs. So the announcement on the operators' channel is the control, and the signed statement is what lets each operator check the announcement and make their machine remember it. And a revocation says which key is dead, never which key is next: a "new release key id" that shows up only on GitHub (SECURITY.md, a release's notes, `install.sh`) next to a genuine revocation is what a thief with the GitHub account would publish.
+**What a revocation doesn't do.** Nothing fetches revocations: a list taken from the network unverified would let anyone switch a key off, and whoever controls the release controls what it serves, so a compromised GitHub could simply not serve it. A machine is protected once its operator has recorded the statement: `blockula release`, `install.sh` and the MCP all read `~/.blockula/revoked-release-keys` (`$BLOCKULA_HOME/revoked-release-keys`), `install.sh` itself, so it refuses the key with no `blockula` installed too. Where there's no `blockula` to record it with, `install.sh` and the MCP take `BLOCKULA_REVOKED_KEY_IDS`: key ids separated by commas or spaces. Until then, a release signed with the stolen key and served to that machine installs. So the announcement on the operators' channel is the control, and the signed statement is what lets each operator check the announcement and make their machine remember it. And a revocation says which key is dead, never which key is next: a "new release key id" that shows up only on GitHub (SECURITY.md, a release's notes, `install.sh`) next to a genuine revocation is what a thief with the GitHub account would publish.
 
 **Revoke and replace: the maintainer.**
 
@@ -932,15 +934,15 @@ The ceremony signs it in advance, so you normally only fetch it from a drive or 
 ( set -euo pipefail
   NEW=<new release key id>
   /usr/local/bin/blockula release pin --revocation revocation.txt --revocation-sig revocation.txt.sig
-  rm ~/.blockula/release-key-id
-  /usr/local/bin/blockula release pin --key-id $NEW
+  rm -f ~/.blockula/release-key-id
+  /usr/local/bin/blockula release pin --key-id "$NEW"
 )
 ```
 
-The first command stops the block unless the statement is a revocation signed by the key it names; the pin is removed only after that. The last one pins the new key by hand, which a `blockula` built with the old key allows only now that the old key is recorded as revoked. From there, [upgrade](#upgrading) to the release signed with the new key as usual: it's checked against the new pin. A release the old key signed is refused from now on, by the pin and by name.
+The first command stops the block unless the statement is a revocation signed by the key it names; the pin is removed only after that (`rm -f`: a host that never pinned, trusting the key its `blockula` was built with, has no pin file, and the block can be run again after a mistyped `NEW`). The last one pins the new key by hand, which a `blockula` built with the old key allows only now that the old key is recorded as revoked. From there, [upgrade](#upgrading) to the release signed with the new key as usual: it's checked against the new pin. A release the old key signed is refused from now on, by the pin and by name.
 
 - **No revocation statement** (both drives and the third stick gone): there's nothing to record, and a `blockula` built with the old key won't pin another key by hand. Remove the pin (`rm ~/.blockula/release-key-id`) and do [a first install](#a-first-install) of the release built with the new key: its archive is checked against the SHA-256 announced on the operators' channel, and its own binary pins the new key.
-- **Developers using the one-line install**: the `install.sh` of the new release has the new key built in. To make an older script or cached copy refuse the old key, `BLOCKULA_REVOKED_KEY_IDS=<old key id>`. The MCP takes the same variable; an MCP built with the old key refuses to install against a pin that differs from it, so update the MCP.
+- **Developers using the one-line install**: the `install.sh` of the new release has the new key built in. A script from this release on refuses a key recorded in `~/.blockula/revoked-release-keys` on its own; to make an older script or cached copy refuse the old key (or on a machine where nothing was recorded), `BLOCKULA_REVOKED_KEY_IDS=<old key id>`. The MCP takes the same variable; an MCP built with the old key refuses to install against a pin that differs from it, so update the MCP.
 - **If you already installed something signed after the compromise date** the announcement gives: treat the host as you would after any untrusted binary ran ([Incident response](#incident-response)).
 
 `scripts/test-release-runbook.sh` runs the block above as pasted: a forged statement moves nothing, the genuine one records the key and re-pins, and afterwards the old key's releases are refused and the new key's install.

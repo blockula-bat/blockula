@@ -96,6 +96,41 @@ expect "release_cli.rs builds in the test key by name" fails "isn't a string lit
 fixture rs-test-literal set && edit "$F/node/src/release_cli.rs" -e "s/^pub const BUILTIN_KEY_ID: &str = TEST_RELEASE_KEY_ID;$/pub const BUILTIN_KEY_ID: \&str = \"$K\";/"
 expect "release_cli.rs's test-release-key build holds a literal" fails "must be TEST_RELEASE_KEY_ID"
 
+# Empty backticks aren't "not generated yet": with no key built in, they'd read as agreement.
+for doc in sec ops; do
+  fixture "empty-backticks-$doc" base && "set_$doc" "$F" ""
+  expect "empty backticks in $doc, no key id built in" fails "isn't followed by a key id in backticks"
+  fixture "empty-backticks-set-$doc" set && "set_$doc" "$F" ""
+  expect "empty backticks in $doc, a key id built in" fails "isn't followed by a key id in backticks"
+done
+# A second assignment, however it's written, is seen (and the first one isn't the only one read).
+for line in "  BUILTIN_KEY_ID=\"$OTHER\"" "BUILTIN_KEY_ID='$OTHER'" "BUILTIN_KEY_ID=$OTHER" "export BUILTIN_KEY_ID=$OTHER" "true;BUILTIN_KEY_ID=$OTHER"; do
+  for from in base set; do
+    fixture reassigned-sh $from && printf '%s\n' "$line" >> "$F/scripts/install.sh"
+    expect "install.sh ($from) also has: ${line:0:24}…" fails "expected one BUILTIN_KEY_ID"
+  done
+done
+fixture sh-single-quoted set && edit "$F/scripts/install.sh" -e "s/^BUILTIN_KEY_ID=\"$K\"$/BUILTIN_KEY_ID='$K'/"
+expect "install.sh's BUILTIN_KEY_ID is single-quoted" fails "isn't a plain double-quoted string"
+for line in "RELEASE_KEY_ID=\"$OTHER\";" "  RELEASE_KEY_ID  = \"$OTHER\";" "export let RELEASE_KEY_ID: string = \"$OTHER\";"; do
+  fixture reassigned-ts set && printf '%s\n' "$line" >> "$F/mcp/src/release.ts"
+  expect "release.ts also has: ${line:0:24}…" fails "expected one RELEASE_KEY_ID"
+done
+fixture ts-no-space set && edit "$F/mcp/src/release.ts" -e "s/^export const RELEASE_KEY_ID = /export const RELEASE_KEY_ID=/"
+expect "release.ts's RELEASE_KEY_ID isn't written as a plain literal" fails "isn't a string literal"
+fixture ts-compared set && echo 'if (RELEASE_KEY_ID === process.env.BLOCKULA_RELEASE_KEY_ID) {}' >> "$F/mcp/src/release.ts"
+expect "release.ts compares RELEASE_KEY_ID elsewhere: not an assignment" passes "release key id: $K in all five places"
+fixture stale-text-capital set && echo 'Not Generated Yet: the release key.' >> "$F/docs/OPERATIONS.md"
+expect "a key id is set, OPERATIONS.md says Not Generated Yet" fails 'still says the release key is "not generated yet"'
+# The caller's locale doesn't widen what a key id is.
+fixture locale set
+set_rs "$F" "${K%?}B" && set_sh "$F" "${K%?}B" && set_ts "$F" "${K%?}B" && set_sec "$F" "${K%?}B" && set_ops "$F" "${K%?}B"
+for loc in en_US.UTF-8 C; do
+  out=$(LC_ALL=$loc LANG=$loc bash "$CHECK" "$F" 2>&1) && { echo "✗ an upper-case key id passed under LC_ALL=$loc" >&2; exit 1; }
+  printf '%s' "$out" | grep -qF "isn't a release key id" || { printf '✗ LC_ALL=%s: %s\n' "$loc" "$out" >&2; exit 1; }
+  pass=$((pass + 1)); echo "✓ an upper-case key id is refused under LC_ALL=$loc"
+done
+
 # The published test key, agreed on everywhere, is still not a release key.
 fixture test-key set
 set_rs "$F" "$TEST_KEY" && set_sh "$F" "$TEST_KEY" && set_ts "$F" "$TEST_KEY" && set_sec "$F" "$TEST_KEY" && set_ops "$F" "$TEST_KEY"

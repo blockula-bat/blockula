@@ -32,6 +32,9 @@ set -euo pipefail
 umask 077
 
 OUT= NAME=release-key.json BIN= CHECK= WANT_ID= ALLOW_NET= TEST=
+# A key id: 64 lowercase hex characters, spelled out (a range like a-f takes in other characters
+# under some locales).
+HEX64='^[0123456789abcdef]{64}$'
 usage() { sed -n '2,/^set -euo/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; }
 die() { echo "✗ $*" >&2; exit 1; }
 while [ $# -gt 0 ]; do
@@ -50,7 +53,7 @@ done
 case $NAME in */* | .* | "") die "--name is a file name in --out's directory, got '$NAME'" ;; esac
 if [ -n "$CHECK" ]; then
   [ -z "$OUT" ] && [ -z "$TEST" ] || die "--check checks an existing key file: it takes --key-id, not --out or --test-key"
-  [[ $WANT_ID =~ ^[0-9a-f]{64}$ ]] || die "--check needs --key-id <the release key id, 64 lowercase hex characters>"
+  [[ $WANT_ID =~ $HEX64 ]] || die "--check needs --key-id <the release key id, 64 lowercase hex characters>"
   [ -f "$CHECK" ] || die "no key file at $CHECK"
 else
   [ -z "$WANT_ID" ] || die "--key-id goes with --check"
@@ -66,15 +69,22 @@ trap 'rm -rf "$WORK"' EXIT
 
 step() { echo; echo "── $*"; }
 
-# 1. Offline? Best-effort: a default route, or an interface other than loopback that's up.
+# 1. Offline? Best-effort: a default route (IPv4 or IPv6, which is also how a tunnel shows), or an
+# interface other than loopback that's up. Each listing is read to its end (awk, not grep -q): a
+# reader that stops at the first match can kill the writer, and under pipefail that would read as
+# "offline".
 online() {
   if command -v ip > /dev/null 2>&1; then
-    [ -n "$(ip route show default 2> /dev/null)" ] && return 0
-    ip -o link show up 2> /dev/null | grep -v ' lo:' | grep -q 'state UP' && return 0
+    [ -z "$(ip route show default 2> /dev/null)" ] || return 0
+    [ -z "$(ip -6 route show default 2> /dev/null)" ] || return 0
+    if ip -o link show up 2> /dev/null | awk '!/ lo:/ && /state UP/ { up = 1 } END { exit !up }'; then return 0; fi
     return 1
   fi
-  if command -v route > /dev/null 2>&1 && route -n get default > /dev/null 2>&1; then return 0; fi
-  if command -v ifconfig > /dev/null 2>&1 && ifconfig 2> /dev/null | grep -q 'status: active'; then return 0; fi
+  if command -v route > /dev/null 2>&1; then
+    if route -n get default > /dev/null 2>&1; then return 0; fi
+    if route -n get -inet6 default > /dev/null 2>&1; then return 0; fi
+  fi
+  if command -v ifconfig > /dev/null 2>&1 && ifconfig 2> /dev/null | awk '/status: active/ { up = 1 } END { exit !up }'; then return 0; fi
   return 1
 }
 step "1. The machine"
@@ -112,13 +122,14 @@ sign_and_verify() {
 key_id_of() {
   local id
   id=$("$BIN" release keyid --key "$1") || die "couldn't read the key id of $1"
-  [[ $id =~ ^[0-9a-f]{64}$ ]] || die "blockula release keyid didn't print a key id"
+  [[ $id =~ $HEX64 ]] || die "blockula release keyid didn't print a key id"
   printf '%s\n' "$id"
 }
 # private FILE: the file is the owner's alone (mode 600).
+mode_of() { stat -c %a "$1" 2> /dev/null || stat -f %Lp "$1" 2> /dev/null || echo unknown; }
 private() {
   local mode
-  mode=$(stat -c %a "$1" 2> /dev/null || stat -f %Lp "$1")
+  mode=$(mode_of "$1")
   [ "$mode" = 600 ] || die "$1 has mode $mode, not 600"
 }
 
@@ -154,12 +165,16 @@ done
 
 # The drive's filesystem must keep file modes (ext4, APFS; not exFAT or FAT), checked before there's
 # a key: on one that doesn't, the key file would be readable by every account on this machine.
+# A mode must change when it's set and read back as set, both ways: a FAT drive mounted with
+# fmask=0077 shows every file as 600 whatever chmod says, and some refuse chmod outright.
 PROBE=$OUT/.ceremony-probe-$$
 (set -o noclobber && : > "$PROBE") || die "can't write to $OUT"
-chmod 600 "$PROBE"
-probe_mode=$(stat -c %a "$PROBE" 2> /dev/null || stat -f %Lp "$PROBE")
+chmod 640 "$PROBE" 2> /dev/null || true
+probe_wide=$(mode_of "$PROBE")
+chmod 600 "$PROBE" 2> /dev/null || true
+probe_mode=$(mode_of "$PROBE")
 rm -f "$PROBE"
-[ "$probe_mode" = 600 ] || die "$OUT doesn't keep file modes (a new file there has mode $probe_mode after chmod 600): format the encrypted drive with a filesystem that does (ext4, APFS), not exFAT or FAT. No key was generated"
+[ "$probe_wide" = 640 ] && [ "$probe_mode" = 600 ] || die "$OUT doesn't keep file modes (a new file there has mode $probe_wide after chmod 640 and $probe_mode after chmod 600): format the encrypted drive with a filesystem that does (ext4, APFS), not exFAT or FAT. No key was generated"
 
 step "3. Generating the key into $KEY"
 [ -z "$TEST" ] || echo "(DRY RUN: a throwaway key. Never embed or publish its key id.)"
@@ -189,6 +204,8 @@ step "6. Its revocation statement, signed now and kept for the day it's needed"
 (set -o noclobber && "$BIN" release sign --key "$KEY" "$REV" > "$REV.sig" 2> /dev/null) || die "couldn't sign $REV"
 "$BIN" release verify --revocation "$REV" --revocation-sig "$REV.sig" > /dev/null || die "the revocation statement doesn't verify"
 chmod 600 "$REV" "$REV.sig"
+# Again, now that the statement is written too: all three files are on the drive before it's unmounted.
+sync 2> /dev/null || true
 echo "✓ $REV and $REV.sig: a revocation of $ID, signed by it"
 echo "  Publishing them ends this key for every operator who records them. Keep them offline."
 
@@ -205,7 +222,7 @@ b. Make the second copy, on the second encrypted drive (it will live somewhere e
    drives mounted:
      cp -p "$KEY" "$REV" "$REV.sig" <second drive>/
    then check the copy itself, by signing with it:
-     $0 --check <second drive>/$NAME --key-id $ID
+     "$0" --check "<second drive>/$NAME" --key-id $ID
    Put revocation.txt and revocation.txt.sig (never the key) on a third stick too, for a third
    place: they're what you publish if both drives are ever gone.
    Unmount both drives before this machine is ever online again. No third copy of the key, nothing unencrypted,

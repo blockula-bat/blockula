@@ -121,7 +121,7 @@ pub enum ReleaseCmd {
         sig: Option<PathBuf>,
         /// Check a revocation statement instead ("# blockula-release-key-revocation", "revoked
         /// <id>") against the key it names; records nothing (`release pin --revocation` does)
-        #[arg(long, requires = "revocation_sig", conflicts_with_all = ["key_id", "tag", "sig", "file", "sig_file"])]
+        #[arg(long, requires = "revocation_sig", conflicts_with_all = ["key_id", "pin_file", "tag", "sig", "file", "sig_file"])]
         revocation: Option<PathBuf>,
         /// Its signature by the key it revokes
         #[arg(long = "revocation-sig", requires = "revocation")]
@@ -325,18 +325,33 @@ fn default_pin_file() -> PathBuf {
     crate::cli_net::blockula_dir().join(PIN_FILE)
 }
 
+/// A file's text and (on Unix) its mode, both from one open file: the mode checked is the mode of
+/// the file that was read, whatever the path names a moment later. `None` when there's no file.
+fn read_with_mode(path: &Path) -> Result<Option<(String, Option<u32>)>> {
+    use std::io::Read as _;
+    let reading = || format!("reading {}", path.display());
+    let mut f = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(reading),
+    };
+    #[cfg(unix)]
+    let mode = {
+        use std::os::unix::fs::PermissionsExt as _;
+        Some(f.metadata().with_context(reading)?.permissions().mode())
+    };
+    #[cfg(not(unix))]
+    let mode = None;
+    let mut text = String::new();
+    f.read_to_string(&mut text).with_context(reading)?;
+    Ok(Some((text, mode)))
+}
+
 /// The pinned release key id, if any. A pin file that doesn't hold one is an error, never ignored,
 /// and so is one that others could have rewritten (writable by group or others, like ssh's keys).
 pub fn read_pin(path: &Path) -> Result<Option<String>> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mode = std::fs::metadata(path)?.permissions().mode();
+    let Some((text, mode)) = read_with_mode(path)? else { return Ok(None) };
+    if let Some(mode) = mode {
         ensure!(mode & 0o022 == 0, "{} is writable by others (mode {:o}), so it can't vouch for a release key: chmod 644 it once you've checked it holds your key id", path.display(), mode & 0o777);
     }
     normalize_key_id(&text).map(Some).with_context(|| format!("{} isn't a release key id pin: fix it or remove it", path.display()))
@@ -368,15 +383,8 @@ impl Revoked {
     /// revocation out).
     fn beside(pin_file: &Path) -> Result<Self> {
         let file = pin_file.with_file_name(REVOKED_FILE);
-        let text = match std::fs::read_to_string(&file) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self { file, ids: BTreeSet::new() }),
-            Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
-        };
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let mode = std::fs::metadata(&file)?.permissions().mode();
+        let Some((text, mode)) = read_with_mode(&file)? else { return Ok(Self { file, ids: BTreeSet::new() }) };
+        if let Some(mode) = mode {
             ensure!(mode & 0o022 == 0, "{} is writable by others (mode {:o}), so a revocation could have been taken out of it: chmod 600 it once you've checked it against the revocations you recorded", file.display(), mode & 0o777);
         }
         let mut ids = BTreeSet::new();
@@ -401,14 +409,41 @@ impl Revoked {
         }
         let tmp = self.file.with_extension(format!("new-{}", std::process::id()));
         let text: String = self.ids.iter().map(|k| format!("{k}\n")).collect();
-        std::fs::write(&tmp, text).with_context(|| format!("writing {}", tmp.display()))?;
+        let written = Self::write_new(&tmp, text.as_bytes()).and_then(|()| std::fs::rename(&tmp, &self.file));
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&tmp);
+            self.ids.remove(id);
+            return Err(e).with_context(|| format!("writing {}", self.file.display()));
+        }
+        // The rename itself reaches the disk with the directory (best-effort: not every
+        // filesystem lets a directory be synced).
+        #[cfg(unix)]
+        if let Some(dir) = self.file.parent().filter(|d| !d.as_os_str().is_empty()) {
+            let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+        }
+        Ok(true)
+    }
+
+    /// Writes `bytes` to a file that this call creates (never one that was there, nor through a
+    /// link left at its path), owner-only from the moment it exists, and on disk when it returns.
+    fn write_new(tmp: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write as _;
+        // A leftover of an earlier run with this pid, or something planted: the name is removed
+        // (a link itself, never what it points at), and create_new refuses whatever reappears.
+        match std::fs::remove_file(tmp) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt as _;
-            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o600);
         }
-        std::fs::rename(&tmp, &self.file).with_context(|| format!("writing {}", self.file.display()))?;
-        Ok(true)
+        let mut f = opts.open(tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()
     }
 
     /// Refuses when the pinned key is revoked: nothing it signed is trusted, a rotation statement
@@ -1434,6 +1469,70 @@ mod tests {
         assert!(!pin.with_file_name(REVOKED_FILE).exists());
         assert_eq!(read_pin(&pin).unwrap(), Some(kid));
         std::fs::remove_dir_all(t).ok();
+    }
+
+    /// The revoked list is written to a file its writer creates, owner-only from the start: never
+    /// through a link (or over a file) left at the temporary path, and nothing is left behind.
+    #[test]
+    fn the_revoked_list_is_written_to_a_new_owner_only_file() {
+        let t = scratch("revoked-write");
+        let home = t.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let pin = home.join("release-key-id");
+        let list = home.join(REVOKED_FILE);
+        let tmp = list.with_extension(format!("new-{}", std::process::id()));
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        // Something planted at the temporary path: a link to a file elsewhere, which stays as it was.
+        let victim = t.join("victim");
+        std::fs::write(&victim, "untouched\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&victim, &tmp).unwrap();
+        #[cfg(not(unix))]
+        std::fs::write(&tmp, "stale\n").unwrap();
+        let mut revoked = Revoked::beside(&pin).unwrap();
+        assert!(revoked.add(&a).unwrap() && !revoked.add(&a).unwrap());
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched\n");
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), format!("{a}\n"));
+        assert!(!std::fs::symlink_metadata(&list).unwrap().file_type().is_symlink());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&list), 0o600);
+            // The temporary file is 600 when it's created, whatever the umask would have allowed.
+            Revoked::write_new(&tmp, b"x").unwrap();
+            assert_eq!(mode(&tmp), 0o600);
+            // A list that can't be put in place: an error, no temporary file, and nothing counted
+            // as recorded.
+            std::fs::remove_file(&list).unwrap();
+            std::fs::create_dir(&list).unwrap();
+            let mut blocked = Revoked { file: list.clone(), ids: BTreeSet::new() };
+            assert!(blocked.add(&b).is_err() && !blocked.contains(&b));
+            std::fs::remove_dir(&list).unwrap();
+        }
+        assert!(!tmp.exists() && std::fs::symlink_metadata(&tmp).is_err(), "no temporary file left");
+        std::fs::remove_dir_all(t).ok();
+    }
+
+    /// `verify --revocation` checks a statement against the key it names and consults no pin, so
+    /// it takes none: a `--pin-file` that would be ignored is refused.
+    #[test]
+    fn verify_revocation_takes_no_pin_file() {
+        use clap::Parser;
+        #[derive(Parser)]
+        struct Rel {
+            #[command(subcommand)]
+            cmd: ReleaseCmd,
+        }
+        let parse = |args: &[&str]| Rel::try_parse_from(["release"].iter().chain(args)).map(|r| r.cmd).map_err(|e| e.kind());
+        assert!(matches!(parse(&["verify", "--revocation", "r.txt", "--revocation-sig", "r.sig"]), Ok(ReleaseCmd::Verify { revocation: Some(_), pin_file: None, .. })));
+        for extra in [["--pin-file", "p"], ["--key-id", "k"], ["--tag", "v1.2.3"]] {
+            let args = [&["verify", "--revocation", "r.txt", "--revocation-sig", "r.sig"][..], &extra[..]].concat();
+            assert_eq!(parse(&args).err(), Some(clap::error::ErrorKind::ArgumentConflict), "{extra:?}");
+        }
+        // Recording one does take the pin file: the list lives beside it.
+        assert!(parse(&["pin", "--revocation", "r.txt", "--revocation-sig", "r.sig", "--pin-file", "p"]).is_ok());
+        assert!(parse(&["verify", "--pin-file", "p", "--sig", "c.sig", "c.txt"]).is_ok());
     }
 
     /// Once a revocation is recorded, verify, install, fetch and pin refuse the key, naming it; the

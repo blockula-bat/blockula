@@ -13,6 +13,8 @@
 #   scripts/check-release-key-ids.sh [ROOT]     (ROOT: a tree to check instead of this checkout;
 #                                                scripts/test-check-release-key-ids.sh passes fixtures)
 set -euo pipefail
+# Byte-wise matching: [0-9a-f] means those 16 characters, whatever locale the caller has.
+export LC_ALL=C
 ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 cd "$ROOT"
 fail=0
@@ -47,14 +49,17 @@ fi
 [ "$(grep -c '^pub const BUILTIN_KEY_ID: &str = ' $RS || true)" = 2 ] || bad "$RS: expected two BUILTIN_KEY_ID definitions (the real build's and the test-release-key build's)"
 grep -qx 'pub const BUILTIN_KEY_ID: &str = TEST_RELEASE_KEY_ID;' $RS || bad "$RS: the test-release-key build's BUILTIN_KEY_ID must be TEST_RELEASE_KEY_ID"
 
-sh_lines=$(grep -E '^BUILTIN_KEY_ID="' $SH || true)
+# Every assignment to it, however it's written (indented, single-quoted, unquoted, after export or
+# a ;), except the one line that normalizes it. There must be one, and it must be the plain form.
+sh_lines=$(grep -E '(^|[[:space:];])BUILTIN_KEY_ID=' $SH | grep -vxF 'BUILTIN_KEY_ID=$(hex_key "$BUILTIN_KEY_ID")' || true)
 sh_id=
 if one $SH 'BUILTIN_KEY_ID="…" line' "$sh_lines"; then
   if printf '%s\n' "$sh_lines" | grep -qxE 'BUILTIN_KEY_ID="[^"]*"'; then sh_id=$(quoted "$sh_lines")
   else bad "$SH: BUILTIN_KEY_ID isn't a plain double-quoted string: $sh_lines"; sh_id=invalid; fi
 fi
 
-ts_lines=$(grep -E 'RELEASE_KEY_ID =' $TS || true)
+# Every assignment or definition of it (not a comparison, not BLOCKULA_RELEASE_KEY_ID).
+ts_lines=$(grep -E '(^|[^A-Za-z0-9_])RELEASE_KEY_ID[[:space:]]*(:[^=]*)?=([^=]|$)' $TS || true)
 ts_id=
 if one $TS 'RELEASE_KEY_ID = "…" line' "$ts_lines"; then
   if printf '%s\n' "$ts_lines" | grep -qxE 'export const RELEASE_KEY_ID = "[^"]*";'; then ts_id=$(quoted "$ts_lines")
@@ -62,12 +67,13 @@ if one $TS 'RELEASE_KEY_ID = "…" line' "$ts_lines"; then
 fi
 
 # doc FILE LABEL LABEL_REGEX: the key id the document states after LABEL ("" for "not generated
-# yet", "invalid" with a complaint for anything else).
+# yet", "invalid" with a complaint for anything else, empty backticks included: only the words say
+# there's no key).
 doc() {
   local file=$1 label=$2 hits n rest
   n=$(grep -oE -- "$3" "$file" | grep -c . || true)
   if [ "$n" != 1 ]; then echo "✗ $file: expected one \"$label …\", found $n" >&2; echo invalid; return; fi
-  hits=$(grep -oE -- "$3 (\*not generated yet\*|\`[^\`]*\`)" "$file" || true)
+  hits=$(grep -oE -- "$3 (\*not generated yet\*|\`[^\`]+\`)" "$file" || true)
   rest=${hits#"$label "}
   case $rest in
     '*not generated yet*') echo "" ;;
@@ -107,7 +113,7 @@ fi
 # check above already refuses a document that names a key the code doesn't build in).
 if [ -n "$rs_id" ] && [ "$rs_id" != invalid ]; then
   for f in $SEC $OPS; do
-    if grep -nF 'not generated yet' "$f" >&2; then bad "$f still says the release key is \"not generated yet\" (above), but a key id is built in"; fi
+    if grep -inF 'not generated yet' "$f" >&2; then bad "$f still says the release key is \"not generated yet\" (above), but a key id is built in"; fi
   done
 fi
 

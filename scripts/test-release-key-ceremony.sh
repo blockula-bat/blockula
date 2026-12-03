@@ -49,7 +49,7 @@ bin_sha=$(if command -v sha256sum > /dev/null; then sha256sum "$BIN"; else shasu
 [ -z "$others" ] || [ "$others" = "$bin_sha" ] || fail "the output holds 64-hex values that are neither the key id nor the binary's SHA-256"
 ok "the output never holds the seed (or any other secret-sized value)"
 # The embed edits it prints are the ones scripts/check-release-key-ids.sh looks for.
-for line in "pub const BUILTIN_KEY_ID: &str = \"$ID\";" "BUILTIN_KEY_ID=\"$ID\"" "export const RELEASE_KEY_ID = \"$ID\";" "\`$ID\`" "scripts/check-release-key-ids.sh" "--check <second drive>/release-key.json --key-id $ID"; do
+for line in "pub const BUILTIN_KEY_ID: &str = \"$ID\";" "BUILTIN_KEY_ID=\"$ID\"" "export const RELEASE_KEY_ID = \"$ID\";" "\`$ID\`" "scripts/check-release-key-ids.sh" "--check \"<second drive>/release-key.json\" --key-id $ID"; do
   grep -qF -- "$line" "$T/out" || fail "the output lacks: $line"
 done
 grep -q "DRY RUN" "$T/out" || fail "the dry run doesn't say it's one"
@@ -135,5 +135,81 @@ else
   no_seed_in "$T/real/real.json" "$T/out5"
   ok "--allow-network goes on, with a warning"
 fi
+
+# ---- the network check, with stand-ins for the system's tools ----
+# TOOLS: what the script needs besides ip, route and ifconfig, so a PATH of a stand-in directory
+# and TOOLS has only the stand-ins' idea of the network. FAKE_NET says what they report.
+mkdir "$T/tools" "$T/net-ip" "$T/net-bsd" "$T/quiet"
+for tool in bash sed mktemp rm stat chmod cut seq grep awk dirname sync cat mkdir sha256sum shasum; do
+  path=$(command -v "$tool" || true)
+  [ -z "$path" ] || ln -s "$path" "$T/tools/$tool"
+done
+# A listing longer than a pipe holds: a reader that stops at the first match kills its writer.
+cat > "$T/tools/many-lines" << 'SH'
+#!/bin/sh
+i=0
+while [ $i -lt 20000 ]; do echo "$i: dummy$i: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000"; i=$((i + 1)); done
+SH
+cat > "$T/net-ip/ip" << 'SH'
+#!/bin/sh
+case "$*" in
+  "route show default") if [ "$FAKE_NET" = v4 ]; then echo "default via 192.0.2.1 dev eth0"; fi ;;
+  "-6 route show default") if [ "$FAKE_NET" = v6 ]; then echo "default via fe80::1 dev eth0"; fi ;;
+  "-o link show up")
+    echo "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 state UNKNOWN"
+    if [ "$FAKE_NET" = link ]; then echo "2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP"; many-lines; fi ;;
+esac
+exit 0
+SH
+cat > "$T/net-bsd/route" << 'SH'
+#!/bin/sh
+case "$FAKE_NET $*" in
+  "v4 -n get default" | "v6 -n get -inet6 default") echo "   route to: default"; exit 0 ;;
+esac
+echo "route: writing to routing socket: not in table" >&2
+exit 1
+SH
+cat > "$T/net-bsd/ifconfig" << 'SH'
+#!/bin/sh
+echo "lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384"
+if [ "$FAKE_NET" = link ]; then printf 'en0: flags=8863<UP,BROADCAST,RUNNING> mtu 1500\n\tstatus: active\n'; many-lines; fi
+exit 0
+SH
+chmod +x "$T/tools/many-lines" "$T/net-ip/ip" "$T/net-bsd/route" "$T/net-bsd/ifconfig"
+n=0
+for tools in net-ip net-bsd; do
+  for net in v4 v6 link; do
+    n=$((n + 1)) && mkdir "$T/net$n"
+    if FAKE_NET=$net PATH="$T/$tools:$T/tools" "$CEREMONY" --out "$T/net$n" --bin "$BIN" > "$T/out6" 2>&1; then fail "$tools reports a network ($net), and the real mode ran: $(cat "$T/out6")"; fi
+    grep -qF "a network interface looks up" "$T/out6" || fail "$tools, $net: refused for another reason: $(cat "$T/out6")"
+    [ -z "$(ls -A "$T/net$n")" ] || fail "$tools, $net: something was written although the machine is online"
+  done
+  n=$((n + 1)) && mkdir "$T/net$n"
+  FAKE_NET=none PATH="$T/$tools:$T/tools" "$CEREMONY" --out "$T/net$n" --bin "$BIN" > "$T/out6" 2>&1 || fail "$tools reports no network, and the real mode refused: $(cat "$T/out6")"
+  grep -qF "no network interface looks up" "$T/out6" || fail "$tools, no network: the check didn't say so"
+  no_seed_in "$T/net$n/release-key.json" "$T/out6"
+done
+ok "the network check sees an IPv4 or IPv6 default route and an interface that's up among many (ip; route and ifconfig), and passes a machine with none"
+
+# ---- a drive that doesn't keep file modes: refused before there's a key, and nothing left there ----
+# chmod stand-ins for the probe file only: one that does nothing and says it worked (FAT mounted
+# with fmask=0077: every file reads as 600 whatever is asked), one that fails (chmod not permitted).
+mkdir "$T/fat" "$T/fat-ro" "$T/chmod-noop" "$T/chmod-fails"
+REAL_CHMOD=$(command -v chmod)
+for kind in noop fails; do
+  cat > "$T/chmod-$kind/chmod" << SH
+#!/bin/sh
+for a in "\$@"; do case \$a in */.ceremony-probe-*) if [ $kind = noop ]; then exit 0; else echo "chmod: Operation not permitted" >&2; exit 1; fi ;; esac; done
+exec "$REAL_CHMOD" "\$@"
+SH
+  chmod +x "$T/chmod-$kind/chmod"
+done
+if PATH="$T/chmod-noop:$PATH" "$CEREMONY" --test-key --out "$T/fat" --bin "$BIN" > "$T/out7" 2>&1; then fail "a drive whose files are 600 whatever chmod says was accepted"; fi
+grep -qF "doesn't keep file modes" "$T/out7" && grep -qF "No key was generated" "$T/out7" || fail "the fmask drive was refused for another reason: $(cat "$T/out7")"
+[ -z "$(ls -A "$T/fat")" ] || fail "the refused drive was left with: $(ls -A "$T/fat")"
+if PATH="$T/chmod-fails:$PATH" "$CEREMONY" --test-key --out "$T/fat-ro" --bin "$BIN" > "$T/out7" 2>&1; then fail "a drive that refuses chmod was accepted"; fi
+grep -qF "doesn't keep file modes" "$T/out7" || fail "the drive that refuses chmod was refused without saying why: $(cat "$T/out7")"
+[ -z "$(ls -A "$T/fat-ro")" ] || fail "the probe file was left on the drive that refuses chmod: $(ls -A "$T/fat-ro")"
+ok "a drive that doesn't keep file modes (chmod ignored, or refused) is refused before any key, with nothing left on it"
 
 echo "✓ release key ceremony: $pass cases"

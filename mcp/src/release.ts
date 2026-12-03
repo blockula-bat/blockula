@@ -28,7 +28,7 @@
 // neither ran, the result says so loudly. BLOCKULA_REQUIRE_VERIFY=1 refuses a release it can only
 // checksum, and once a key id is known it requires provenance too (both checks).
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { verifyReleaseSignature, type ReleaseSignature } from "@blockula/sdk";
 
@@ -67,21 +67,38 @@ export function pickNodeBinary(found: NodeBinary[], mcpVersion: string): NodeBin
 }
 
 /**
+ * A file's text and its mode, both from one open file: the mode checked is the mode of the file
+ * that was read, whatever the path names a moment later. Null when there's no file; any other
+ * failure says which file.
+ */
+function readWithMode(file: string): { text: string; mode: number } | null {
+  let fd: number;
+  try {
+    fd = openSync(file, "r");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Error(`reading ${file}: ${(e as Error).message}`);
+  }
+  try {
+    return { mode: fstatSync(fd).mode, text: readFileSync(fd, "utf8") };
+  } catch (e) {
+    throw new Error(`reading ${file}: ${(e as Error).message}`);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
  * The release key id pinned in `file` (`blockula release pin` / the first `release install`), or
  * null if there's no pin. Same rules as release_cli.rs read_pin: one 64-hex key id (any case,
  * surrounding whitespace ignored), never ignored when it's malformed, and refused when the group
  * or others can write it (they could have swapped the key it vouches for).
  */
 export function readReleasePin(file: string): string | null {
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new Error(`reading ${file}: ${(e as Error).message}`);
-  }
+  const read = readWithMode(file);
+  if (!read) return null;
+  const { text, mode } = read;
   if (process.platform !== "win32") {
-    const mode = statSync(file).mode;
     if (mode & 0o022) throw new Error(`${file} is writable by others (mode ${(mode & 0o777).toString(8)}), so it can't vouch for a release key: chmod 644 it once you've checked it holds your key id; not installing`);
   }
   const k = text.trim().toLowerCase();
@@ -103,15 +120,10 @@ export function readRevokedReleaseKeys(file: string, given?: string): Set<string
     if (!/^[0-9a-fA-F]{64}$/.test(k)) throw new Error("BLOCKULA_REVOKED_KEY_IDS must hold release key ids (64 hex characters each); not installing");
     ids.add(k.toLowerCase());
   }
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return ids;
-    throw new Error(`reading ${file}: ${(e as Error).message}`);
-  }
+  const read = readWithMode(file);
+  if (!read) return ids;
+  const { text, mode } = read;
   if (process.platform !== "win32") {
-    const mode = statSync(file).mode;
     if (mode & 0o022) throw new Error(`${file} is writable by others (mode ${(mode & 0o777).toString(8)}), so a revocation could have been taken out of it: chmod 600 it once you've checked it; not installing`);
   }
   for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
