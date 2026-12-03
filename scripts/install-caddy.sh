@@ -6,8 +6,10 @@
 #
 #   scripts/install-caddy.sh <dir>   # then: PATH=<dir>:$PATH bash deploy/test-deploy.sh
 set -euo pipefail
-cd "$(dirname "$0")/.."
 dir=${1:?usage: scripts/install-caddy.sh <dir>}
+# A relative <dir> is relative to where this was called from, not to the repository.
+case "$dir" in /*) ;; *) dir=$PWD/$dir ;; esac
+cd "$(dirname "$0")/.."
 VERSION=$(sed -nE 's/^ARG CADDY_VERSION=//p' deploy/hosted/Dockerfile)
 SHA256=$(sed -nE 's/^ARG CADDY_SHA256=//p' deploy/hosted/Dockerfile)
 [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $SHA256 =~ ^[0-9a-f]{64}$ ]] || { echo "install-caddy: deploy/hosted/Dockerfile pins no Caddy version and sha256" >&2; exit 1; }

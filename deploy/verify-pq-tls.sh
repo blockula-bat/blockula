@@ -7,7 +7,9 @@
 #   deploy/verify-pq-tls.sh demo.blockula.app
 #
 # Needs OpenSSL 3.5 or newer (the first with X25519MLKEM768; macOS's own openssl is LibreSSL,
-# which has no such group) and curl. It only reads: run it by hand, never from CI.
+# which has no such group) and curl. It only reads: run it by hand, never from CI. Each handshake
+# gets 15 seconds where there's a `timeout` (coreutils; `gtimeout` from Homebrew's) to hold it to
+# that; without one, a port 443 that accepts and never answers has to be interrupted by hand.
 set -euo pipefail
 host=${1:?usage: deploy/verify-pq-tls.sh <domain>}
 
@@ -16,8 +18,14 @@ openssl version | grep -qE '^OpenSSL (3\.([5-9]|[1-9][0-9])|[4-9]|[1-9][0-9])' |
   exit 1
 }
 
+limit=()
+for t in timeout gtimeout; do
+  if command -v "$t" >/dev/null 2>&1; then limit=("$t" 15); break; fi
+done
+[ ${#limit[@]} -gt 0 ] || echo "(no timeout or gtimeout here: a handshake that hangs has to be interrupted by hand)" >&2
+
 handshake() {
-  openssl s_client -connect "$host:443" -servername "$host" -groups "$1" </dev/null 2>/dev/null || true
+  ${limit[@]+"${limit[@]}"} openssl s_client -connect "$host:443" -servername "$host" -groups "$1" </dev/null 2>/dev/null || true
 }
 
 # The group a handshake offering $1 ended on. OpenSSL names it in "Negotiated TLS1.3 group: X"
