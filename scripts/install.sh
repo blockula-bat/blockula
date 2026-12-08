@@ -47,10 +47,10 @@ set -eu
 REPO=jackdishman/blockula
 DIR=${BLOCKULA_INSTALL_DIR:-$HOME/.blockula/bin}
 VERSION=${BLOCKULA_VERSION:-latest}
-# BLAKE3 of the release public key (docs/OPERATIONS.md "Releases"). Empty until the key ceremony.
+# BLAKE3 of the release public key (docs/OPERATIONS.md "Releases"). Set at the key ceremony (Dec 8, 2026).
 # It comes with this script, so it's only as trustworthy as the script; BLOCKULA_RELEASE_KEY_ID,
 # from an independent channel, is what an operator should rely on, and the two must agree.
-BUILTIN_KEY_ID=""
+BUILTIN_KEY_ID="1b38111ac6d5a3fd223a53aec0efe73e216393ec072e760c699bf9d32bd10c53"
 
 hex_key() {
   k=$(printf %s "$1" | tr 'A-F' 'a-f')
