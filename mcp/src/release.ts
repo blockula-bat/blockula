@@ -34,11 +34,11 @@ import { verifyReleaseSignature, type ReleaseSignature } from "@blockula/sdk";
 
 export const REPO = "jackdishman/blockula";
 /**
- * BLAKE3 of the release public key (docs/OPERATIONS.md "The release key"). Empty until the key
- * ceremony fills it in, together with scripts/install.sh's and node/src/release_cli.rs's
- * BUILTIN_KEY_ID (a test keeps the three equal); BLOCKULA_RELEASE_KEY_ID sets it meanwhile.
+ * BLAKE3 of the release public key (docs/OPERATIONS.md "The release key"). Set at the key
+ * ceremony (Dec 8, 2026), equal to scripts/install.sh's and node/src/release_cli.rs's
+ * BUILTIN_KEY_ID (a test keeps the three equal); BLOCKULA_RELEASE_KEY_ID, if set, must agree.
  */
-export const RELEASE_KEY_ID = "";
+export const RELEASE_KEY_ID = "1b38111ac6d5a3fd223a53aec0efe73e216393ec072e760c699bf9d32bd10c53";
 /** The release key id pin `blockula release install` writes (release_cli.rs PIN_FILE), in $BLOCKULA_HOME. */
 export const PIN_FILE = "release-key-id";
 

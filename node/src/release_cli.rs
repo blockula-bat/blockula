@@ -46,11 +46,11 @@ const DOMAIN: &[u8] = b"BLOCKULA_RELEASE_V1";
 pub const REPO: &str = "jackdishman/blockula";
 
 /// The release key id this binary trusts when nothing is pinned and no `--key-id` is given (it's
-/// then pinned). Empty until the key ceremony fills it in, with `scripts/install.sh`'s
+/// then pinned). Set at the key ceremony (Dec 8, 2026), equal to `scripts/install.sh`'s
 /// `BUILTIN_KEY_ID` and `mcp/src/release.ts`'s `RELEASE_KEY_ID` (docs/OPERATIONS.md "The release
 /// key"). A pin always wins over it.
 #[cfg(not(feature = "test-release-key"))]
-pub const BUILTIN_KEY_ID: &str = "";
+pub const BUILTIN_KEY_ID: &str = "1b38111ac6d5a3fd223a53aec0efe73e216393ec072e760c699bf9d32bd10c53";
 /// A build for `scripts/test-release-runbook.sh` only (`--features test-release-key`; no release
 /// build enables it, scripts/check-pins.sh): it trusts the test key that signs that test's
 /// stand-in releases, so the runbook's first-install cases pass whatever key id the ceremony
