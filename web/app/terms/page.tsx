@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { pageShare } from "@/lib/share-app";
 import { LEGAL_REPO as REPO, TERMS_VERSION } from "@/lib/legal";
 
-export const metadata: Metadata = { title: "Terms of Use · Blockula" };
+export const metadata: Metadata = pageShare({ title: "Terms of Use · Blockula", description: "The terms for using Blockula's site, wallet and nodes. For education and research only.", path: "/terms" });
 
 /**
  * The Terms of Use (lib/legal.ts TERMS_VERSION dates them; a change that alters what someone

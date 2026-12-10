@@ -769,6 +769,10 @@ test.describe("the spectator view and the share card", () => {
     // The e2e build's passkey host is the default one: the card's URLs are absolute https ones on it.
     const at = "https://testnet.blockula.app";
     expect(meta("name", "twitter:card")).toBe("player");
+    // The root layout's share card (lib/share.ts) doesn't leak in: its image, title and site tags aren't on this page.
+    expect(html.match(/<meta property="og:image"/g)).toHaveLength(1);
+    expect(html).not.toContain("https://blockula.app/share/blockula.png");
+    expect(html).not.toContain("Blockula Wallet");
     expect(meta("name", "twitter:title")).toBe("Blockula Blackjack");
     expect(meta("name", "twitter:description")).toContain("played with FANG");
     expect(meta("name", "twitter:description")).toContain(NOTE);

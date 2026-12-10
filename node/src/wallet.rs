@@ -117,12 +117,19 @@ impl Wallet {
         let files: HashMap<_, _> = table.iter().map(|(p, gz, bytes)| (*p, File { gz: *gz, bytes })).collect();
         let title = format!("<title>{} Wallet</title>", html_escape(chain_name));
         let apple_title = format!("name=\"apple-mobile-web-app-title\" content=\"{}\"", html_escape(&home_screen_name(chain_name)));
+        let og_title = format!("property=\"og:title\" content=\"{} Wallet\"", html_escape(chain_name));
+        let twitter_title = format!("name=\"twitter:title\" content=\"{} Wallet\"", html_escape(chain_name));
         let pages = files
             .iter()
             .filter(|(p, _)| p.ends_with(".html"))
             .map(|(p, f)| {
                 let raw = if f.gz { gunzip(f.bytes) } else { f.bytes.to_vec() };
-                let html = String::from_utf8_lossy(&raw).replacen("<title>Blockula Wallet</title>", &title, 1).replacen("name=\"apple-mobile-web-app-title\" content=\"Blockula\"", &apple_title, 1);
+                let html = String::from_utf8_lossy(&raw)
+                    .replacen("<title>Blockula Wallet</title>", &title, 1)
+                    .replacen("name=\"apple-mobile-web-app-title\" content=\"Blockula\"", &apple_title, 1)
+                    // The share card's titles read the same (web/lib/share.ts).
+                    .replacen("property=\"og:title\" content=\"Blockula Wallet\"", &og_title, 1)
+                    .replacen("name=\"twitter:title\" content=\"Blockula Wallet\"", &twitter_title, 1);
                 let csp = page_csp(&html);
                 (*p, Page { html: html.into(), csp: csp.into() })
             })
@@ -532,9 +539,14 @@ mod tests {
         let res = w.respond("apple-icon.png", &HeaderMap::new());
         assert_eq!(res.headers()[header::CONTENT_TYPE], "image/png");
         assert_eq!(home_screen_name("DISHNET"), "DISHNET");
-        let page = br#"<head><title>Blockula Wallet</title><meta name="apple-mobile-web-app-title" content="Blockula"/></head>"#;
+        let page = br#"<head><title>Blockula Wallet</title><meta name="apple-mobile-web-app-title" content="Blockula"/><meta property="og:title" content="Blockula Wallet"/><meta name="twitter:title" content="Blockula Wallet"/><meta property="og:site_name" content="Blockula"/></head>"#;
         let html = Wallet::from_files(Box::leak(vec![("index.html", false, &page[..])].into_boxed_slice()), "DISHNET").pages["index.html"].html.to_string();
         assert!(html.contains(r#"<meta name="apple-mobile-web-app-title" content="DISHNET"/>"#), "{html}");
+        // The share card's titles take the chain's name too, escaped; the platform's name stays.
+        assert!(html.contains(r#"<meta property="og:title" content="DISHNET Wallet"/>"#) && html.contains(r#"<meta name="twitter:title" content="DISHNET Wallet"/>"#), "{html}");
+        assert!(html.contains(r#"<meta property="og:site_name" content="Blockula"/>"#));
+        let html = Wallet::from_files(Box::leak(vec![("index.html", false, &page[..])].into_boxed_slice()), "A<b>").pages["index.html"].html.to_string();
+        assert!(html.contains(r#"<meta property="og:title" content="A&lt;b&gt; Wallet"/>"#), "{html}");
     }
 
     #[tokio::test]

@@ -3142,6 +3142,23 @@ mod http_tests {
         assert_eq!(s, StatusCode::OK);
         assert!(html.contains("<title>Jack &lt;in&gt; the Block Explorer</title>") && html.contains(r#"<meta name="apple-mobile-web-app-title" content="Jack &lt;in&gt; the Block" />"#), "the name, escaped");
         assert!(html.contains(r#"<link rel="manifest" href="/manifest.webmanifest" />"#) && html.contains(r#"href="/icon-180.png""#));
+        // The share card: Open Graph and an X large-image card, named for the chain, with an absolute public image.
+        for tag in [
+            r#"<meta property="og:title" content="Jack &lt;in&gt; the Block Explorer" />"#,
+            r#"<meta name="twitter:title" content="Jack &lt;in&gt; the Block Explorer" />"#,
+            r#"<meta property="og:image" content="https://blockula.app/share/blockula.png" />"#,
+            r#"<meta name="twitter:image" content="https://blockula.app/share/blockula.png" />"#,
+            r#"<meta property="og:image:width" content="1200" />"#,
+            r#"<meta property="og:image:height" content="630" />"#,
+            r#"<meta name="twitter:card" content="summary_large_image" />"#,
+            r#"<meta name="twitter:site" content="@BlockulaChain" />"#,
+            r#"<meta property="og:type" content="website" />"#,
+            r#"<meta property="og:site_name" content="Blockula" />"#,
+        ] {
+            assert!(html.contains(tag), "{tag}");
+        }
+        assert!(html.contains(r#"content="Blocks, transactions, accounts and .boo names on Jack &lt;in&gt; the Block, a post-quantum blockchain made with Blockula." />"#), "the card's words are the explorer's, not the genesis's: {html}");
+        assert!(!html.contains("Jack's friends' ledger") && !html.contains("og:url"), "no genesis text, and no address the node can't know");
         assert_eq!(EXPLORER.matches("<script").count(), 1, "the head adds no script");
         let (s, m, _) = call(&n, "GET", "/manifest.webmanifest", None, "127.0.0.1:1").await;
         assert_eq!((s, m["name"].as_str(), m["short_name"].as_str(), m["display"].as_str()), (StatusCode::OK, Some("Jack <in> the Block"), Some("JACK"), Some("standalone")));

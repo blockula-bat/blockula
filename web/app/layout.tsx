@@ -11,6 +11,8 @@ import { Ornament } from "@/components/Ornament";
 import { SiteFooter, SiteHeader } from "@/components/site/Chrome";
 import { IS_MAINNET_BUILD, SERVED, SITE } from "@/lib/config";
 import { GhostProvider } from "@/lib/ghost/context";
+import { pageShare } from "@/lib/share-app";
+import { SITE_SHARE_DESCRIPTION } from "@/lib/share";
 import { WalletProvider } from "@/lib/wallet";
 import "./globals.css";
 import "./site.css";
@@ -25,12 +27,13 @@ const fraktur = UnifrakturMaguntia({ weight: "400", subsets: ["latin"], variable
 
 export const metadata: Metadata = SITE
   ? {
-      title: "Blockula: a post-quantum blockchain you run yourself",
+      ...pageShare({ title: "Blockula: a post-quantum blockchain you run yourself", description: SITE_SHARE_DESCRIPTION, path: "/" }),
+      // The page's own description stays as it was; the card's is the same sentence without the coin disclaimer (lib/share.ts).
       description: "Make a post-quantum blockchain for you and your friends in a minute: passkey wallets, .boo names, one small node. Free and open source, for education and research; its coins have no value.",
     }
   : {
-      title: "Blockula Wallet",
-      description: "A post-quantum wallet unlocked by your passkey. No seed phrase, just a .boo name.",
+      // The card says what the wallet is; a node serving it puts its chain's name in place of "Blockula" in the title tags (node/src/wallet.rs).
+      ...pageShare({ title: "Blockula Wallet", description: "A post-quantum wallet unlocked by your passkey. No seed phrase, just a .boo name.", path: "/" }),
       // Add to Home Screen: the wallet opens full screen under this name (a node serving it
       // writes its chain's name here, node/src/wallet.rs). The icon is app/apple-icon.png and the
       // manifest app/manifest.ts, both linked by Next under the base path.

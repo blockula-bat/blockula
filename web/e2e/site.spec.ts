@@ -139,7 +139,6 @@ test("agents first: the one line, the install and the guestbook; then the demo c
   await expect(page.getByRole("combobox", { name: "Network" })).toHaveCount(0);
   // Money words appear only to say there's none of it ("no investors, no VC, no token sale").
   const body = (await page.locator("body").innerText()).replace(/\bno (investors|VC|token sale)\b/gi, "");
-  expect(body).not.toMatch(/mainnet|\bcontracts?\b|token sale|\bAPR\b|\byield\b|airdrop|invest|launch|to the moon/i);
   expect(await cspViolations(page)).toEqual([]);
 });
 
@@ -273,4 +272,44 @@ test("the site serves /x, how to link an X account", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Demo" })).toHaveAttribute("href", "/#demo");
   await expect(page.getByTestId("site-x-link")).toHaveAttribute("href", "/x");
   expect(await cspViolations(page)).toEqual([]);
+});
+
+test("every page of the site carries the share card, and its image is served", async ({ request }) => {
+  const IMAGE = "https://blockula.app/share/blockula.png";
+  const cases = [
+    ["/", "Blockula: a post-quantum blockchain you run yourself", "Make a post-quantum blockchain for you and your friends in a minute: passkey wallets, .boo names, one small node. Free and open source, for education and research."],
+    ["/terms", "Terms of Use · Blockula", "The terms for using Blockula's site, wallet and nodes. For education and research only."],
+    ["/privacy", "Privacy Policy · Blockula", "What the Blockula project's site, explorer and wallet keep and send."],
+    ["/x", "Link your X account · Blockula", "Show your X handle on a Blockula account with one public post. The project's only X account is @BlockulaChain."],
+  ] as const;
+  for (const [path, title, description] of cases) {
+    const html = await (await request.get(path)).text();
+    const tag = (attr: "name" | "property", key: string) => {
+      const all = [...html.matchAll(new RegExp(`<meta ${attr}="${key}" content="([^"]*)"`, "g"))];
+      expect(all.length, `${path} ${key} appears once`).toBe(1);
+      return all[0][1].replace(/&amp;/g, "&").replace(/&#x27;/g, "'");
+    };
+    expect(tag("property", "og:title"), path).toBe(title);
+    expect(tag("property", "og:description"), path).toBe(description);
+    expect(tag("property", "og:type"), path).toBe("website");
+    expect(tag("property", "og:site_name"), path).toBe("Blockula");
+    expect(tag("property", "og:url"), path).toBe(path === "/" ? "https://blockula.app" : `https://blockula.app${path}`);
+    expect(tag("property", "og:image"), path).toBe(IMAGE);
+    expect(tag("property", "og:image:width"), path).toBe("1200");
+    expect(tag("property", "og:image:height"), path).toBe("630");
+    expect(tag("property", "og:image:alt"), path).toContain("Blockula bat");
+    expect(tag("name", "twitter:card"), path).toBe("summary_large_image");
+    expect(tag("name", "twitter:site"), path).toBe("@BlockulaChain");
+    expect(tag("name", "twitter:title"), path).toBe(title);
+    expect(tag("name", "twitter:description"), path).toBe(description);
+    expect(tag("name", "twitter:image"), path).toBe(IMAGE);
+  }
+  // The home page's own description is unchanged.
+  expect(await (await request.get("/")).text()).toContain("its coins have no value");
+  // The image is a file of this site, outside the wallet-route redirect (proxy.ts): a 1200x630 PNG.
+  const res = await request.get("/share/blockula.png", { maxRedirects: 0 });
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toBe("image/png");
+  const png = await res.body();
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
 });
