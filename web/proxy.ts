@@ -31,7 +31,7 @@ export const config = {
   matcher: [
     {
       // Pages only: static assets don't run in a document, and prefetches carry no scripts.
-      source: "/((?!_next/static|_next/image|favicon.ico|icon.svg).*)",
+      source: "/((?!_next/static|_next/image|favicon.ico|icon.svg|share/).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

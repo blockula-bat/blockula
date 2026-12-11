@@ -35,6 +35,8 @@ export async function generateMetadata({ searchParams }: { searchParams: Search 
     },
     // X's own tags, as it names them (a player card has no stream here, so Next's `twitter.players` doesn't fit).
     other: tags.twitter,
+    // Not the root layout's card (lib/share.ts): Next fills X's title, description and image in from this page's own Open Graph tags, as it did before the layout had a card.
+    twitter: null,
   };
 }
 

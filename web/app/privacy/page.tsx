@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { pageShare } from "@/lib/share-app";
 import { LEGAL_REPO as REPO, TERMS_VERSION } from "@/lib/legal";
 
-export const metadata: Metadata = { title: "Privacy Policy · Blockula" };
+export const metadata: Metadata = pageShare({ title: "Privacy Policy · Blockula", description: "What the Blockula project's site, explorer and wallet keep and send.", path: "/privacy" });
 
 /**
  * The Privacy Policy, dated with the Terms of Use (lib/legal.ts TERMS_VERSION). It must stay

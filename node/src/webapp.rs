@@ -24,12 +24,29 @@ fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
+/// The card image links to every explorer show when shared: the project site's, because a crawler
+/// needs a public https URL and a node doesn't know its own (web/lib/share.ts has the same one).
+const SHARE_IMAGE: &str = "https://blockula.app/share/blockula.png";
+const SHARE_IMAGE_ALT: &str = "The Blockula bat, black with red wings, beside the name Blockula.";
+
+/// The Open Graph tags and X card (`summary_large_image`) for a page titled `title` (already
+/// escaped). No `og:url`: the explorer can't know the public address it is served from, and
+/// crawlers use the one they fetched.
+pub fn share_tags(title: &str, description: &str) -> String {
+    format!(
+        "<meta property=\"og:type\" content=\"website\" />\n<meta property=\"og:site_name\" content=\"Blockula\" />\n<meta property=\"og:title\" content=\"{title}\" />\n<meta property=\"og:description\" content=\"{description}\" />\n<meta property=\"og:image\" content=\"{SHARE_IMAGE}\" />\n<meta property=\"og:image:width\" content=\"1200\" />\n<meta property=\"og:image:height\" content=\"630\" />\n<meta property=\"og:image:alt\" content=\"{SHARE_IMAGE_ALT}\" />\n<meta name=\"twitter:card\" content=\"summary_large_image\" />\n<meta name=\"twitter:site\" content=\"@BlockulaChain\" />\n<meta name=\"twitter:title\" content=\"{title}\" />\n<meta name=\"twitter:description\" content=\"{description}\" />\n<meta name=\"twitter:image\" content=\"{SHARE_IMAGE}\" />\n<meta name=\"twitter:image:alt\" content=\"{SHARE_IMAGE_ALT}\" />"
+    )
+}
+
 /// The explorer page for this chain: its title and home-screen name are the chain's. Only the
-/// head changes, so the CSP's hash of the inline script still holds.
+/// head changes, so the CSP's hash of the inline script still holds. The share card names the
+/// chain too, with one description for every chain: a genesis's own text is the chain's history
+/// and can't be changed, so it isn't what a link preview says.
 pub fn explorer_page(template: &str, g: &Genesis) -> String {
     let name = html_escape(&chain_name(g));
+    let share = share_tags(&format!("{name} Explorer"), &format!("Blocks, transactions, accounts and .boo names on {name}, a post-quantum blockchain made with Blockula."));
     let head = format!(
-        "<title>{name} Explorer</title>\n<link rel=\"manifest\" href=\"/manifest.webmanifest\" />\n<link rel=\"apple-touch-icon\" href=\"/icon-180.png\" />\n<meta name=\"apple-mobile-web-app-title\" content=\"{name}\" />\n<meta name=\"apple-mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"theme-color\" content=\"#17120f\" />"
+        "<title>{name} Explorer</title>\n{share}\n<link rel=\"manifest\" href=\"/manifest.webmanifest\" />\n<link rel=\"apple-touch-icon\" href=\"/icon-180.png\" />\n<meta name=\"apple-mobile-web-app-title\" content=\"{name}\" />\n<meta name=\"apple-mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"theme-color\" content=\"#17120f\" />"
     );
     template.replacen("<title>Blockula Explorer</title>", &head, 1)
 }
