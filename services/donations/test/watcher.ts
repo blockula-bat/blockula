@@ -61,7 +61,7 @@ test("transfers under the minimum are not recorded at all", async () => {
 });
 
 test("only USDC's own Transfer to the treasury counts", async () => {
-  // An honest endpoint filters by contract, topic and recipient: lookalikes never come back.
+  // An honest endpoint filters by token, topic and recipient: lookalikes never come back.
   const { base, store, watcher } = setup();
   base.donate(alice, "100", { token: baseAddress("fake-usdc") });
   base.donate(alice, "100", { to: baseAddress("someone-else") });
