@@ -9,6 +9,7 @@
  */
 
 import type { ListedChain } from "./chains";
+import { donationsApi } from "./donations-config";
 import { demoNode } from "./site";
 
 /** Mainnet's chain id and address prefix (DEC-7). */
@@ -124,6 +125,14 @@ export const BLACKJACK_TABLE = clean(process.env.NEXT_PUBLIC_BLACKJACK_TABLE);
  * none of its own to name, so its share page then carries no card.
  */
 export const BLACKJACK_ORIGIN = clean(process.env.NEXT_PUBLIC_BLACKJACK_ORIGIN)?.replace(/\/+$/, "");
+/**
+ * NEXT_PUBLIC_DONATIONS_API: the donation service's https origin (services/donations,
+ * docs/DONATIONS.md; app/donate, app/donations). Unset, the pages say donations aren't set up
+ * here. A malformed value fails the build (lib/donations-config.ts). The wallet a node serves
+ * has none: its CSP, set by the node, lets the page talk to that node only. Neither has the
+ * project site, which has no wallet.
+ */
+export const DONATIONS_API = SERVED || SITE ? undefined : donationsApi(process.env.NEXT_PUBLIC_DONATIONS_API);
 /** Where the app's routes live under the origin: `/wallet` when served, else the root. */
 export const BASE_PATH = SERVED ? "/wallet" : "";
 
