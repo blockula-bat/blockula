@@ -44,3 +44,15 @@ export function signaturesOf(txs: TxDetail[], owner: string): Signature[] {
   }
   return out;
 }
+
+/**
+ * Whether the node that answered has dropped part of the book. A pruning node (every validator
+ * keeps about two days by default) holds an account's history only from `history_from` on, so
+ * signatures older than that aren't on it, however many there were. True when the page reached
+ * the end of what the node holds (`next` is null) and the name was registered before that
+ * height, i.e. payments could have come in below it. A node whose history starts at block 1 holds
+ * everything, whatever it says (or doesn't) about the name.
+ */
+export function bookIsPruned(historyFrom: number | undefined, registeredAt: number | undefined, reachedEnd: boolean): boolean {
+  return reachedEnd && historyFrom != null && historyFrom > Math.max(1, registeredAt ?? 0);
+}

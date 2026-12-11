@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ageOf, Fang, NotFound, plural, Section, useMe, whoText } from "@/components/explorer/kit";
 import { chainUnit } from "@/lib/format";
-import { GUESTBOOK_AMOUNT, GUESTBOOK_NAME, signaturesOf, type Signature } from "@/lib/explorer/guestbook";
+import { bookIsPruned, GUESTBOOK_AMOUNT, GUESTBOOK_NAME, signaturesOf, type Signature } from "@/lib/explorer/guestbook";
 import { nodeGet, useNode } from "@/lib/explorer/node";
 import { to } from "@/lib/explorer/routes";
 import type { ChainStatus, NameDetail, TxDetail } from "@/lib/explorer/types";
@@ -45,6 +45,9 @@ export default function GuestbookPage() {
   const txs = first.data ? [...first.data.txs, ...(extra?.txs ?? [])] : [];
   const next = extra ? extra.next : (first.data?.next ?? null);
   const signatures = owner ? signaturesOf(txs, owner) : [];
+  // The node only holds history from `history_from` on (validators keep about two days).
+  const historyFrom = first.data?.history_from ?? status.data?.history_from;
+  const pruned = !!first.data && !next && bookIsPruned(historyFrom, name.data?.registered_at, true);
 
   async function loadMore() {
     if (!owner || !next || loadingMore) return;
@@ -71,7 +74,7 @@ export default function GuestbookPage() {
         <span className="eyebrow">Leave your mark</span>
         <h1>The guestbook</h1>
         <span className="sub">
-          Anyone, person or agent, signs it by sending a little {chainUnit()} to <Link href={to.account(NAME)}>{NAME}</Link> with a memo. Every signature stays on the chain.
+          Anyone, person or agent, signs it by sending a little {chainUnit()} to <Link href={to.account(NAME)}>{NAME}</Link> with a memo. Every signature is on the chain; a node keeps only its recent history.
         </span>
         <div className="tools">
           <Link className="btn small ghost" href={to.leaderboard()} data-testid="guestbook-leaderboard">
@@ -123,6 +126,12 @@ export default function GuestbookPage() {
                   <SignatureRow key={s.id} s={s} me={me?.address ?? null} head={head} blockMs={blockMs} />
                 ))}
               </ol>
+            )}
+            {pruned && historyFrom != null && (
+              <p className="card-note" data-testid="guestbook-pruned">
+                This node keeps only recent blocks, so the book starts at block #{historyFrom.toLocaleString("en-US")}
+                {head != null ? ` (${ageOf(historyFrom, head, blockMs)})` : ""}. Signatures from before that are still part of the chain&apos;s past but this node no longer lists them; an archive node does.
+              </p>
             )}
             {next && (
               <button type="button" className="btn small ghost" onClick={loadMore} disabled={loadingMore} data-testid="guestbook-more">

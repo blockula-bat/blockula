@@ -1,7 +1,7 @@
 // lib/explorer/guestbook.ts: which payments sign the guestbook, and their memos made fit to show. Run with `npm test -w @blockula/web`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MEMO_MAX, signaturesOf } from "./explorer/guestbook.ts";
+import { bookIsPruned, MEMO_MAX, signaturesOf } from "./explorer/guestbook.ts";
 
 const BOOK = "boo1book";
 const who = (address, name = null) => ({ address, name, short: address });
@@ -36,4 +36,12 @@ test("memos are text with nothing hidden, cut short", () => {
   assert.equal([...long.memo].length, MEMO_MAX + 1);
   assert.ok(long.memo.endsWith("…"));
   assert.equal(none.memo, "");
+});
+
+test("the book is pruned when the node's history starts after the name was registered", () => {
+  assert.equal(bookIsPruned(1_320_483, 75_548, true), true, "a pruning node, at the end of its history");
+  assert.equal(bookIsPruned(1_320_483, 75_548, false), false, "more pages to load: not at the end yet");
+  assert.equal(bookIsPruned(1, 75_548, true), false, "an archive node holds everything");
+  assert.equal(bookIsPruned(1, undefined, true), false, "an archive node that doesn't say when the name was registered");
+  assert.equal(bookIsPruned(undefined, 75_548, true), false, "the node didn't say");
 });
