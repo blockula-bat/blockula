@@ -1,0 +1,75 @@
+# CHANGELOG.md: one sentence per merged PR, with links to the PR and its commit on main
+# (scripts/changelog/changelog.mjs). After a push to main, or a release tag, this runs the script
+# and, when the file changes, opens a pull request from a changelog/* branch for the maintainer to
+# review. main takes only reviewed PRs with green CI (deploy/github/ruleset-main.json), so nothing
+# is pushed to it directly, and a branch is never force-pushed: each run makes a new one, and none
+# runs while a changelog PR is still open (the script is idempotent, so the next run after it merges
+# picks up everything since).
+#
+# The sentences come from a model on OpenRouter, paid for by Blockula's own key: the repository
+# secret BLOCKULA_OPENROUTER_API_KEY, which only the script step sees. Never on pull requests, so
+# it isn't a required check and a fork's PR can't reach the secret.
+#
+# A pull request opened with the default GITHUB_TOKEN doesn't start CI (GitHub's rule against
+# workflows triggering workflows), so its required checks would never report. Set the secret
+# CHANGELOG_PR_TOKEN (a fine-grained token or the bot's classic PAT with contents and pull-requests
+# write on this repository) and the PR is opened with it. Without it the PR is opened with
+# GITHUB_TOKEN and needs a push (or close and reopen) from the maintainer to run CI; that needs the
+# repository setting "Allow GitHub Actions to create and approve pull requests".
+name: Changelog
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: { group: changelog, cancel-in-progress: false }
+
+jobs:
+  changelog:
+    name: Update CHANGELOG.md
+    # Forks don't run it (no secret, and their PRs would list this repository's).
+    if: github.repository == 'jackdishman/blockula'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.CHANGELOG_PR_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0 # the release tags group the entries
+          persist-credentials: false
+      - name: Is a changelog PR already open?
+        id: open
+        run: |
+          n=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("changelog/"))] | length')
+          echo "open=$n" >> "$GITHUB_OUTPUT"
+      - name: Write the new entries (scripts/changelog/changelog.mjs)
+        if: steps.open.outputs.open == '0'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BLOCKULA_OPENROUTER_API_KEY: ${{ secrets.BLOCKULA_OPENROUTER_API_KEY }}
+          # Models in order; a later one is used when an earlier answers 402 or 429.
+          BLOCKULA_CHANGELOG_MODEL: google/gemini-2.5-flash-lite,nvidia/nemotron-3-ultra-550b-a55b:free
+        run: node scripts/changelog/changelog.mjs --repo "$GITHUB_REPOSITORY"
+      - name: Open a pull request when CHANGELOG.md changed
+        if: steps.open.outputs.open == '0'
+        run: |
+          if [ -z "$(git status --porcelain -- CHANGELOG.md)" ]; then echo "CHANGELOG.md is up to date"; exit 0; fi
+          branch="changelog/$(git rev-parse --short=7 HEAD)-$GITHUB_RUN_ID"
+          git config user.name blockula-bat
+          git config user.email me-1ectzj@mail.grokbot.com
+          gh auth setup-git
+          git switch -c "$branch"
+          git add CHANGELOG.md
+          git commit -m "changelog: entries for merged pull requests"
+          git push origin "$branch"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "changelog: entries for merged pull requests" \
+            --body "One sentence per newly merged PR, written by a model from the PR's title, description and diff, with links to the PR and its commit on main (scripts/changelog/changelog.mjs). Check the lines against the PRs before approving; edit any that are wrong."
