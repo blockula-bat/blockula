@@ -26,7 +26,7 @@ Send from a wallet you can sign with. A donation sent straight from an exchange 
 
 Donations add up per account, across all its linked wallets. When your total reaches a higher tier you get the difference: 5 USDC, then 20 more, sends 500 and then 2,500. The top tier is flat.
 
-An account with a verified X link can ask once for a 10 FANG starter (**Donations** in the wallet, or [X-LINKING.md](X-LINKING.md) to link). One per account and one per X handle.
+An account with a verified X link can ask once for a 10 FANG starter (**Donate** in the wallet; [X-LINKING.md](X-LINKING.md) has how to link). One per account and one per X handle.
 
 ## Addresses
 
