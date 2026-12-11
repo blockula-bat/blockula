@@ -7,3 +7,5 @@ next-env.d.ts
 test-results/
 playwright-report/
 out/
+out-site/
+out-site.Caddyfile

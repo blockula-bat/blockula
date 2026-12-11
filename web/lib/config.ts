@@ -100,6 +100,12 @@ export const SERVED = process.env.NEXT_PUBLIC_BLOCKULA_SERVED === "1";
  * stats. Visitors use a chain through that node's own wallet, `<node>/wallet/`.
  */
 export const SITE = process.env.NEXT_PUBLIC_SITE === "project";
+/**
+ * The project site as plain files (`npm run build:site`, next.config.ts `BLOCKULA_SITE_EXPORT`): a
+ * static export with no proxy.ts, so no nonce and nothing rendered per request. Its CSP hashes
+ * each page's inline scripts (scripts/site-export.mjs).
+ */
+export const SITE_EXPORT = SITE && process.env.NEXT_PUBLIC_BLOCKULA_SITE_EXPORT === "1";
 /** NEXT_PUBLIC_DEMO_NODE: the site's demo chain, a node's https URL (unset: the demo is resting). */
 export const DEMO_NODE = SITE ? demoNode(process.env.NEXT_PUBLIC_DEMO_NODE) : undefined;
 /**

@@ -65,6 +65,19 @@ function siteChains(): ListedChain[] {
 }
 const chainEnv: Record<string, string> = site ? { BLOCKULA_SITE_CHAINS: JSON.stringify(siteChains()) } : {};
 
+/**
+ * `BLOCKULA_SITE_EXPORT=1` with `NEXT_PUBLIC_SITE=project` (`npm run build:site`): the project site
+ * as plain files in `out-site/`, for a host that only serves files. Its routes are the files named
+ * `*.site.tsx` (`pageExtensions` below): the root layout and the site's four pages, each a
+ * re-export of the file beside it (no manifest: Next would link it as `/manifest.site`). The wallet's routes, which the site's proxy.ts redirects
+ * home, aren't built at all, and neither is proxy.ts. No server runs it, so there are no
+ * headers(): scripts/site-export.mjs, the build's second step, gives each page a CSP `<meta>` that
+ * hashes its inline scripts, writes the 404 page that sends every other path home, and the
+ * header files for hosts that send headers.
+ */
+const SITE_EXPORT = process.env.BLOCKULA_SITE_EXPORT === "1";
+if (SITE_EXPORT && !site) throw new Error("BLOCKULA_SITE_EXPORT=1 exports the project site: set NEXT_PUBLIC_SITE=project (and not BLOCKULA_SERVED or a mainnet build).");
+
 const served: NextConfig = {
   output: "export",
   basePath: "/wallet",
@@ -79,6 +92,18 @@ const served: NextConfig = {
   generateBuildId: () => servedBuildId(),
   // One page at a time, so how each page's inline data is cut into scripts doesn't depend on
   // the machine's load.
+  experimental: { sri: { algorithm: "sha384" }, cpus: 1, staticGenerationMaxConcurrency: 1 },
+};
+
+const siteExport: NextConfig = {
+  output: "export",
+  // Every page is a directory with an index.html, which any file host serves for `/terms/`.
+  trailingSlash: true,
+  distDir: "out-site",
+  pageExtensions: ["site.tsx"],
+  env: { ...chainEnv, NEXT_PUBLIC_BLOCKULA_SITE_EXPORT: "1" },
+  // As the served wallet's: the same commit exports the same bytes (and the same script hashes).
+  generateBuildId: () => servedBuildId(),
   experimental: { sri: { algorithm: "sha384" }, cpus: 1, staticGenerationMaxConcurrency: 1 },
 };
 
@@ -113,4 +138,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default SERVED ? { ...nextConfig, headers: undefined, ...served } : nextConfig;
+export default SERVED ? { ...nextConfig, headers: undefined, ...served } : SITE_EXPORT ? { ...nextConfig, headers: undefined, ...siteExport } : nextConfig;
