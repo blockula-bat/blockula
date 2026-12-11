@@ -9,7 +9,7 @@ import { Header } from "@/components/Header";
 import { HomeScreenHint } from "@/components/HomeScreenHint";
 import { Ornament } from "@/components/Ornament";
 import { SiteFooter, SiteHeader } from "@/components/site/Chrome";
-import { IS_MAINNET_BUILD, SERVED, SITE } from "@/lib/config";
+import { IS_MAINNET_BUILD, SERVED, SITE, SITE_EXPORT } from "@/lib/config";
 import { GhostProvider } from "@/lib/ghost/context";
 import { pageShare } from "@/lib/share-app";
 import { SITE_SHARE_DESCRIPTION } from "@/lib/share";
@@ -49,8 +49,9 @@ export const viewport: Viewport = SITE
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // Render per request: the CSP nonce (proxy.ts) is new on every response, so no page is static.
-  // The served wallet is a static export instead, whose CSP hashes its inline scripts (node/src/wallet.rs).
-  if (!SERVED) await connection();
+  // The served wallet is a static export instead, whose CSP hashes its inline scripts (node/src/wallet.rs),
+  // and so is the project site built as plain files (scripts/site-export.mjs).
+  if (!SERVED && !SITE_EXPORT) await connection();
   // The project site (lib/config.ts SITE) is one landing page: no wallet, no network, no chain gate.
   if (SITE)
     return (

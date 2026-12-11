@@ -62,6 +62,29 @@ The demo node must serve the wallet over HTTPS on a hostname of its own (passkey
 
 **The chain directory.** Each card reads its node's `/api/status` and `/api/validators` from the browser every half minute: live, resting (not answering), or refused when the node reports another chain id or genesis hash than its listing (no wallet button then). A chain with `validators_wanted` gets **Become a validator**: the steps of [docs/RUN-A-NODE.md, "Validate someone else's chain"](../docs/RUN-A-NODE.md#validate-someone-elses-chain) with its node, genesis hash and home filled in, and the way in its set needs (admission, approval or stake). With no listings it shows how to create and list one. Listing rules: [chains/README.md](../chains/README.md). `e2e/site-chains.spec.ts` tests it against the fixture listings in `e2e/fixtures/chains/`.
 
+#### The site as plain files (any static host)
+
+`npm run build:site` builds the same site with no server behind it: plain files in `web/out-site/`, for a host that only serves what's uploaded. Until blockula.app moves, Vercel keeps building it the usual way (`next build`, with `proxy.ts`); nothing about that build changes.
+
+```sh
+npm ci && npm run build -w @blockula/sdk
+NEXT_PUBLIC_DEMO_NODE=https://demo.blockula.app npm run build:site -w @blockula/web
+node scripts/deploy-site-porkbun.mjs            # the plan: files, sizes, requests (no network)
+PORKBUN_API_KEY=… PORKBUN_SECRET_API_KEY=… node scripts/deploy-site-porkbun.mjs --apply
+```
+
+It's `NEXT_PUBLIC_SITE=project BLOCKULA_SITE_EXPORT=1 next build` (`output: "export"`, no `basePath`, the commit as its build id, so the same commit gives the same bytes), then `scripts/site-export.mjs`. `BLOCKULA_SITE_EXPORT=1` without `NEXT_PUBLIC_SITE=project`, with `BLOCKULA_SERVED=1` or with `NEXT_PUBLIC_NETWORK=mainnet` fails the build. Only the routes in files named `*.site.tsx` are built (the root layout, `/`, `/terms`, `/privacy`, `/x`: each re-exports the file beside it), so the wallet's routes and `proxy.ts` aren't in it; a new site page needs its `page.site.tsx`, a line in `SITE_PAGES` (`scripts/site-export.mjs`) and one in `SITE_PATHS` (`proxy.ts`). `NEXT_PUBLIC_DEMO_NODE` and `BLOCKULA_CHAINS_DIR` mean what they do above, and both steps must see the same values (the npm script runs them together).
+
+What differs from the Vercel build:
+
+- **The CSP is a `<meta>` tag.** With no server there's no nonce: `scripts/site-export.mjs` hashes each page's inline scripts (sha256, as `node/src/wallet.rs` does for the wallet a node serves) and writes the policy into the page, from the same directives `proxy.ts` sends (`lib/csp-policy.ts`): `script-src 'self'` plus the hashes, `connect-src 'self'` plus the demo node and the listed chains' nodes. A browser ignores `frame-ancestors` in a meta tag, and no meta tag sets `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, the cross-origin policies or `X-Frame-Options`. On a host that sends no headers, the site goes without those: it can be framed, and HTTPS is the host's redirect alone.
+- **Hosts that send headers get all of it.** The build writes `out-site/_headers` (Netlify, Cloudflare Pages) and `web/out-site.Caddyfile` (a snippet to `import`), with the whole policy, `frame-ancestors 'none'` included, and the static headers. Both are generated; don't edit them. Porkbun's static hosting takes neither (`_headers` isn't uploaded there).
+- **Other paths get a 404 page that goes home, not a redirect.** `proxy.ts` answers `/send` with a 307 to `/`. A file host answers with `404.html`, which sends the visitor to `/` with a meta refresh and a link, and runs no script. It needs a host that serves `404.html` for a missing path. Pages are directories (`/terms/index.html`), so `/terms` is the host's redirect to `/terms/`.
+- **No `manifest.webmanifest`.** The site isn't installed to a home screen; the icons and the share card are there.
+- **A new listing in `chains/` still needs a new build**, as on Vercel: its node joins `connect-src` when the site is built.
+
+`scripts/deploy-site-porkbun.mjs` uploads the export to Porkbun's static hosting (`POST /hosting/deploy/{domain}`, in requests under its 10 MB limit, assets before pages). It's a dry run unless told `--apply`, reads its keys from `PORKBUN_API_KEY` and `PORKBUN_SECRET_API_KEY` only and never prints them, and skips the files Porkbun doesn't take, saying which. `--list` reads what the host holds and names what's stale; `--apply --prune` deletes it (never anything under `.well-known/`). `--domain` and `--dir` point it elsewhere. `lib/site-export.test.mjs` and `lib/site-deploy.test.mjs` test both scripts offline (`npm test -w @blockula/web`).
+
 ### Mainnet build mode (unused)
 
 Left from the mainnet that was planned and dropped in October 2026 ([docs/README.md, "Design history"](../docs/README.md#design-history)). No chain uses it.

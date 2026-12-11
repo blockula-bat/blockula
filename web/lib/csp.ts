@@ -2,6 +2,9 @@
 // can run script on this origin can take them: the CSP admits only this origin's nonce'd scripts
 // and lets the page talk only to the nodes it knows.
 import { DEMO_NODE, NETWORKS, SITE, SITE_CHAINS } from "./config";
+import { policyDirectives, siteOrigins } from "./csp-policy";
+
+export { FRAME_HEADER, STATIC_HEADERS } from "./csp-policy";
 
 /**
  * Origins the page may fetch from: every configured node, and a local one on 127.0.0.1 too. The
@@ -9,7 +12,7 @@ import { DEMO_NODE, NETWORKS, SITE, SITE_CHAINS } from "./config";
  * built: chains/*.json), and nothing else.
  */
 export function nodeOrigins(): string[] {
-  if (SITE) return [...new Set([...(DEMO_NODE ? [DEMO_NODE] : []), ...SITE_CHAINS.map((c) => c.rpc)].map((u) => new URL(u).origin))];
+  if (SITE) return siteOrigins(DEMO_NODE, SITE_CHAINS);
   const out = new Set<string>(["http://localhost:7070", "http://127.0.0.1:7070"]);
   for (const n of Object.values(NETWORKS)) if (n) for (const u of [n.rpc, ...(n.witnesses ?? [])]) out.add(new URL(u).origin);
   return [...out];
@@ -41,40 +44,10 @@ export const EMBED_SOURCE_EXCEPT = "/((?!blackjack/embed/?$).*)";
 
 /** The Content-Security-Policy for one response. `dev` relaxes what `next dev` needs (eval, HMR styles); `embed` is for `EMBED_PATH` only. */
 export function contentSecurityPolicy(nonce: string, opts: { custom?: string | null; dev?: boolean; embed?: boolean } = {}) {
-  const connect = ["'self'", ...nodeOrigins(), ...(opts.custom ? [opts.custom] : [])];
-  return [
-    "default-src 'self'",
-    // 'wasm-unsafe-eval' lets WebAssembly compile (the Ghost Mode prover, lib/ghost/worker.ts), and nothing else: no JavaScript eval.
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${opts.dev ? " 'unsafe-eval'" : ""}`,
-    // The prover runs in a Web Worker started from this origin's own files.
-    "worker-src 'self'",
-    opts.dev ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
-    "font-src 'self'",
-    "img-src 'self' data:",
-    `connect-src ${[...new Set(connect)].join(" ")}`,
-    `frame-ancestors ${opts.embed ? EMBED_ANCESTORS.join(" ") : "'none'"}`,
-    "frame-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "object-src 'none'",
-  ].join("; ");
+  return policyDirectives({
+    script: [`'nonce-${nonce}'`, "'strict-dynamic'", "'wasm-unsafe-eval'", ...(opts.dev ? ["'unsafe-eval'"] : [])],
+    style: [opts.dev ? "'unsafe-inline'" : `'nonce-${nonce}'`],
+    connect: [...nodeOrigins(), ...(opts.custom ? [opts.custom] : [])],
+    frameAncestors: opts.embed ? EMBED_ANCESTORS : ["'none'"],
+  }).join("; ");
 }
-
-/** Headers that don't change per request, set on every route (next.config.ts). */
-export const STATIC_HEADERS: { key: string; value: string }[] = [
-  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Referrer-Policy", value: "no-referrer" },
-  {
-    key: "Permissions-Policy",
-    value: "publickey-credentials-get=(self), publickey-credentials-create=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=()",
-  },
-  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
-  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
-];
-
-/**
- * `X-Frame-Options: DENY`, on every route but `EMBED_PATH` (next.config.ts): the header can't
- * name who may frame a page, so the embed goes without it and its CSP's `frame-ancestors` decides.
- */
-export const FRAME_HEADER = { key: "X-Frame-Options", value: "DENY" };

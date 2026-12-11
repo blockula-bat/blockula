@@ -9,6 +9,8 @@
     "build": "next build",
     "prebuild:served": "npm run build --prefix ../services/blackjack/core",
     "build:served": "BLOCKULA_SERVED=1 next build",
+    "prebuild:site": "npm run build --prefix ../services/blackjack/core",
+    "build:site": "NEXT_PUBLIC_SITE=project BLOCKULA_SITE_EXPORT=1 next build && node ../scripts/site-export.mjs",
     "start": "next start",
     "pretypecheck": "npm run build --prefix ../services/blackjack/core",
     "typecheck": "tsc --noEmit",
