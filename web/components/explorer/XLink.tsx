@@ -9,7 +9,7 @@ import type { XLink, XLinkChain } from "@blockula/sdk";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Ext } from "@/components/explorer/kit";
-import { RPC } from "@/lib/config";
+import { DONATIONS_API, RPC } from "@/lib/config";
 import { nodeGet, useNode } from "@/lib/explorer/node";
 import { to } from "@/lib/explorer/routes";
 import type { AccountDetail, ChainStatus } from "@/lib/explorer/types";
@@ -93,6 +93,16 @@ export function XLinkOf({ address }: { address: string }) {
   const acct = useNode<AccountDetail>(`/account/${encodeURIComponent(address)}`);
   const link = useXLink(acct.data?.account.address === address ? acct.data : null);
   return link ? <XChip link={link} /> : null;
+}
+
+/** Where an account's owner links a Base wallet for donations (app/donate), in a build that names a donation service. */
+export function BaseLinkManage() {
+  if (!DONATIONS_API) return null;
+  return (
+    <Link className="btn small ghost" href={to.donate()} data-testid="base-manage">
+      Link Base wallet
+    </Link>
+  );
 }
 
 /** Where an account's owner links, changes or removes its X account. */
