@@ -60,7 +60,7 @@ export default defineConfig({
   ],
   webServer: [
     ...(SERVED
-      ? [{ command: `e2e/served-node.sh ${SERVED_PORT}`, url: `http://localhost:${SERVED_PORT}/api/status`, timeout: 60_000, reuseExistingServer: false, stdout: "ignore" as const, stderr: "pipe" as const }]
+      ? [{ command: `e2e/served-node.sh ${SERVED_PORT} ${DONATIONS_API}`, url: `http://localhost:${SERVED_PORT}/api/status`, timeout: 60_000, reuseExistingServer: false, stdout: "ignore" as const, stderr: "pipe" as const }]
       : []),
     ...(GHOST
       ? [{ command: `e2e/ghost-node.sh ${GHOST_PORT}`, url: `http://localhost:${GHOST_PORT}/api/status`, timeout: 60_000, reuseExistingServer: false, stdout: "ignore" as const, stderr: "pipe" as const }]
