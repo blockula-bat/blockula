@@ -5,7 +5,7 @@
 // `npm test -w @blockula/web`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { donationsApi } from "./donations-config.ts";
+import { donationsApi, servedDonationsApi } from "./donations-config.ts";
 import { POOL, TIERS, TREASURY, USDC, amountText, basescanAddress, basescanTx, canonical, checksumAddress, isSignature, ledgerHolds, ledgerRow, linkMemo, linkMessage, messageDigest, messageHex, pauseText, readAccount, readLedger, readNonce, readStatus, refusalText, unlinkMemo } from "./donations.ts";
 
 const CHAIN = { chainId: "blockula-demo-2", genesisHash: "e712d9376917f0c9d10c164fa7c1a53fef7c8dc1c24100e7924037d0250f705e" };
@@ -77,6 +77,52 @@ test("NEXT_PUBLIC_DONATIONS_API is an https origin or unset; anything else fails
   assert.equal(donationsApi("https://donations.blockula.test:8443"), "https://donations.blockula.test:8443");
   for (const bad of ["http://donations.blockula.app", "http://localhost:8787", "donations.blockula.app", "https://donations.blockula.app/api", "https://user:pw@donations.blockula.app", "https://donations.blockula.app?x=1", "https://*.blockula.app", "https://a.test https://b.test", "https://a.test;script-src *", "https://localhost", "javascript:alert(1)"])
     assert.throws(() => donationsApi(bad), /NEXT_PUBLIC_DONATIONS_API/, bad);
+});
+
+test("the served wallet takes its node's donation service only as an https origin; anything else is none", () => {
+  const at = (v, host = "demo.blockula.app") => servedDonationsApi(v, host);
+  assert.equal(at("https://blockula-donations.fly.dev"), "https://blockula-donations.fly.dev");
+  assert.equal(at("https://give.example.org:8443"), "https://give.example.org:8443");
+  // A node that names none (null, or an older node with no such field), and anything that isn't an origin.
+  for (const none of [undefined, null, "", "off", "none", false, true, 0, 1, {}, [], ["https://a.test"], { origin: "https://a.test" }]) assert.equal(at(none), undefined, JSON.stringify(none));
+  for (const bad of [
+    "http://blockula-donations.fly.dev",
+    "https://blockula-donations.fly.dev/",
+    "https://blockula-donations.fly.dev/api",
+    "https://blockula-donations.fly.dev?x=1",
+    "https://blockula-donations.fly.dev#x",
+    " https://blockula-donations.fly.dev",
+    "https://blockula-donations.fly.dev ",
+    "https://blockula-donations.fly.dev\n",
+    "https://Blockula-Donations.fly.dev",
+    "https://user:pw@a.test",
+    "https://*.blockula.app",
+    "https://a.test https://b.test",
+    "https://a.test;script-src *",
+    "https://a.test'",
+    'https://a.test"',
+    "https://a.test:0",
+    "https://a.test:123456",
+    "https://a..test",
+    "https://example",
+    "https://[::1]",
+    "//a.test",
+    "a.test",
+    "javascript:alert(1)",
+    "data:text/html,x",
+    `https://${"a".repeat(300)}.test`,
+  ])
+    assert.equal(at(bad), undefined, bad);
+  // A service on this machine, for a wallet opened on this machine only (a dev chain).
+  for (const local of ["http://localhost:17272", "http://127.0.0.1:17272", "https://localhost:8443", "http://localhost"]) {
+    assert.equal(at(local, "localhost"), local);
+    assert.equal(at(local, "127.0.0.1"), local);
+    assert.equal(at(local), undefined, `${local} from a public page`);
+    assert.equal(at(local, "localhost.evil.test"), undefined);
+  }
+  for (const bad of ["http://localhost.evil.test", "http://127.0.0.2:80", "http://localhost/x", "http://localhost:0"]) assert.equal(at(bad, "localhost"), undefined, bad);
+  // It never throws, whatever a node says.
+  assert.doesNotThrow(() => at({ toString: () => { throw new Error("no"); } }));
 });
 
 test("a nonce is taken only for this account, this chain and this page's host", () => {

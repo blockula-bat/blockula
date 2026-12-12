@@ -5,15 +5,15 @@ import "@/app/donations.css";
 import type { Tx } from "@blockula/sdk";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { NotSetUp } from "@/components/donations/NotSetUp";
+import { Checking, NotSetUp } from "@/components/donations/NotSetUp";
 import { Ext } from "@/components/explorer/kit";
 import { useXChain } from "@/components/explorer/XLink";
 import { RequireWallet } from "@/components/Gate";
 import { Copy, ErrorNote, Spinner, Tip } from "@/components/ui";
 import { connect, discoverWallets, signMessage, type BaseWallet } from "@/lib/base-wallet";
-import { BASE_PATH, DONATIONS_API } from "@/lib/config";
+import { BASE_PATH } from "@/lib/config";
 import { BASE_CHAIN_ID, TREASURY, X_STARTER_FANG, amountText, basescanAddress, checksumAddress, linkMemo, linkMessage, pauseText, readAccount, readNonce, unlinkMemo, type DonorAccount } from "@/lib/donations";
-import { DonationsError, donations, useDonationStatus } from "@/lib/donations-api";
+import { DonationsError, donations, useDonationStatus, useDonationsApi } from "@/lib/donations-api";
 import { friendly } from "@/lib/errors";
 import { formatDrops } from "@/lib/explorer/ledger";
 import { nodeGet, submitTx } from "@/lib/explorer/node";
@@ -25,7 +25,9 @@ import { previewer, unsignedOf, useSpendCheck } from "@/lib/spend";
 import { useUnlocked } from "@/lib/wallet";
 
 export default function DonatePage() {
-  if (!DONATIONS_API) return <NotSetUp title="Donate" />;
+  const { api, loading } = useDonationsApi();
+  if (loading) return <Checking title="Donate" />;
+  if (!api) return <NotSetUp title="Donate" />;
   return (
     <RequireWallet>
       <Donate />

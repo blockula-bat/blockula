@@ -209,7 +209,12 @@ export function loadConfig(configFile: string | undefined, env: Readonly<Record<
   const feeHeadroom = raw("feeHeadroom") === undefined ? 2 : Number(raw("feeHeadroom"));
   if (!Number.isFinite(feeHeadroom) || feeHeadroom < 1 || feeHeadroom > 100) throw new Error("feeHeadroom is a number from 1 to 100");
   const siweDomains = raw("siweDomains") === undefined ? ["blockula.app"] : list("siweDomains");
-  if (!siweDomains.length || !siweDomains.every((d) => /^[a-z0-9.-]+(:\d{1,5})?$/.test(d))) throw new Error("siweDomains is a list of hosts, like blockula.app");
+  if (!siweDomains.length || !siweDomains.every((d) => /^[a-z0-9.-]+(:\d{1,5})?$/.test(d))) throw new Error("siweDomains is a list of hosts, like demo.blockula.app (no scheme, no path)");
+
+  // An Origin header is scheme://host[:port] and nothing else: an entry with a path or a slash
+  // at its end would never match one, and the wallet there would be refused without a word.
+  const allowOrigins = list("allowOrigins");
+  if (!allowOrigins.every((o) => /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/.test(o))) throw new Error("allowOrigins is a list of origins, like https://demo.blockula.app (no path, no slash at the end)");
 
   const cfg: DonationsConfig = {
     rpc,
@@ -236,7 +241,7 @@ export function loadConfig(configFile: string | undefined, env: Readonly<Record<
     nonceTtlMs: num("nonceTtlMs", 600_000, 10_000, 3_600_000),
     listenHost,
     listenPort,
-    allowOrigins: list("allowOrigins"),
+    allowOrigins,
     clientIpHeader: str("clientIpHeader")?.toLowerCase() || undefined,
     payouts: flag("payouts", true),
     anchor: flag("anchor", false),

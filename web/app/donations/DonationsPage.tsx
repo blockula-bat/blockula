@@ -4,13 +4,12 @@ import "@/app/explorer.css";
 import "@/app/donations.css";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { NotSetUp } from "@/components/donations/NotSetUp";
+import { Checking, NotSetUp } from "@/components/donations/NotSetUp";
 import { Ext, Stat } from "@/components/explorer/kit";
 import { useXChain } from "@/components/explorer/XLink";
 import { Copy } from "@/components/ui";
-import { DONATIONS_API } from "@/lib/config";
 import { POOL, TIERS, TREASURY, USDC, X_STARTER_FANG, amountText, basescanAddress, checksumAddress, ledgerHolds, ledgerRow, pauseText, readLedger, type LedgerEntry } from "@/lib/donations";
-import { donations, useDonationStatus } from "@/lib/donations-api";
+import { donations, useDonationStatus, useDonationsApi } from "@/lib/donations-api";
 import { to } from "@/lib/explorer/routes";
 import { chainUnit } from "@/lib/format";
 
@@ -24,6 +23,7 @@ const SHOWN = 25;
  */
 export default function DonationsPage() {
   const chain = useXChain();
+  const { api, loading } = useDonationsApi();
   const { status, error } = useDonationStatus();
   const [ledger, setLedger] = useState<{ entries: LedgerEntry[] | null } | null>(null);
 
@@ -38,7 +38,8 @@ export default function DonationsPage() {
     return () => void (stop = true);
   }, [seq]);
 
-  if (!DONATIONS_API) return <NotSetUp title="Donations" />;
+  if (loading) return <Checking title="Donations" />;
+  if (!api) return <NotSetUp title="Donations" />;
 
   // Explorer links only when the service is for the chain this wallet shows.
   const sameChain = !!chain && !!status && status.chainId === chain.chainId && status.genesisHash === chain.genesisHash;
@@ -165,8 +166,8 @@ export default function DonationsPage() {
           </>
         )}
         <div className="row-gap small">
-          <Ext href={`${DONATIONS_API}/ledger.csv`}>ledger.csv ↗</Ext>
-          <Ext href={`${DONATIONS_API}/ledger.json`}>ledger.json ↗</Ext>
+          <Ext href={`${api}/ledger.csv`}>ledger.csv ↗</Ext>
+          <Ext href={`${api}/ledger.json`}>ledger.json ↗</Ext>
         </div>
       </section>
 

@@ -65,10 +65,10 @@ A JSON file (`--config FILE`, or `DONATIONS_CONFIG`), then the environment over 
 | `dailyCapFang` | | `"50000"` | Most FANG signed per UTC day |
 | `floorFang` | | `"100"` | FANG the pool always keeps |
 | `maxWallets` | | 5 | Base wallets an account may link |
-| `siweDomains` | | `["blockula.app"]` | Hosts whose pages may ask for a link (the message's domain) |
+| `siweDomains` | | `["blockula.app"]` | Hosts whose pages may ask for a link: the message's domain, which the wallet writes as its page's host (`demo.blockula.app`, with the port if it has one). No scheme, no path |
 | `nonceTtlMs` | | 600000 | How long a link nonce lasts |
 | `listen` | `DONATIONS_LISTEN` | `127.0.0.1:8787` | host:port of the API |
-| `allowOrigins` | | none | Origins a browser may call the API from |
+| `allowOrigins` | | none | Origins a browser may call the API from, each exactly as a browser's `Origin` header gives it: `https://host[:port]`, no path, no slash at the end. Anything else is refused at startup |
 | `clientIpHeader` | | none | The header a trusted proxy puts the client's IP in (`fly-client-ip`) |
 | `payouts` | `DONATIONS_PAYOUTS` | true | `false`: credit donations, send nothing |
 | `anchor` | `DONATIONS_ANCHOR` | false | Once a day, record the ledger's head hash in a memo from the pool |
@@ -187,7 +187,7 @@ For later. Not deployed. One machine, a 1 GB volume at `/data`, served on its fl
 
 1. `fly apps create blockula-donations`, then `fly volumes create data --size 1 --region iad -a blockula-donations`.
 2. In `deploy/donations/fly.toml`, set `DONATIONS_START_BLOCK` under `[env]`: a Base block just before the first donation that should count. The machine refuses to start without it. For a first look, set `DONATIONS_PAYOUTS = "false"` too.
-3. In `deploy/donations/donations.json`, set `allowOrigins` and `siweDomains` to the wallet's origin and host.
+3. `deploy/donations/donations.json` names the wallet in `allowOrigins` (its origin) and `siweDomains` (its host): `https://demo.blockula.app` and `demo.blockula.app`, the wallet the demo chain's node serves at `/wallet/`. blockula.app is the project site and has no wallet. A wallet on another host needs both entries added. That node reaches this service once it runs a release with `--donations` (on by default on `blockula-demo-2`, at `https://blockula-donations.fly.dev`: this app's name).
 4. Only if the Base endpoints carry API keys: `fly secrets set BASE_RPCS_JSON='["https://…","https://…"]' -a blockula-donations`.
 5. Deploy, from the repository's root. One machine, never two:
 

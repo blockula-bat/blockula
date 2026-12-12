@@ -57,6 +57,27 @@ test("settings are checked: unknown keys, bad amounts, bad addresses", () => {
   assert.equal(load({ xStarterFang: "0" }).xStarter, 0n, "0 switches the X starter off");
 });
 
+test("the wallets a link may come from: origins for the browser, hosts for the message", () => {
+  const c = load({ allowOrigins: ["https://demo.blockula.app", "http://localhost:17171"], siweDomains: ["demo.blockula.app", "localhost:17171"] });
+  assert.deepEqual(c.allowOrigins, ["https://demo.blockula.app", "http://localhost:17171"]);
+  assert.deepEqual(c.siweDomains, ["demo.blockula.app", "localhost:17171"]);
+  assert.deepEqual(load().allowOrigins, [], "none unless named");
+  for (const bad of [["https://demo.blockula.app/"], ["https://demo.blockula.app/wallet"], ["demo.blockula.app"], ["*"], ["https://*.blockula.app"], ["https://demo.blockula.app https://b.test"], ["https://Demo.blockula.app"], [""], "https://demo.blockula.app", [5]])
+    assert.throws(() => load({ allowOrigins: bad }), /allowOrigins is a list of/, JSON.stringify(bad));
+  for (const bad of [["https://demo.blockula.app"], ["demo.blockula.app/wallet"], ["Demo.blockula.app"], [""], []]) assert.throws(() => load({ siweDomains: bad }), /siweDomains is a list of hosts/, JSON.stringify(bad));
+});
+
+test("the deployed settings name the wallet that is really served: the demo chain's node", () => {
+  // deploy/donations/donations.json: the wallet at https://demo.blockula.app/wallet/ (the node's
+  // own). Its pages call from that origin and sign a message for that host; blockula.app is the
+  // project site, with no wallet. A message's host and a browser's origin go together.
+  const deployed = JSON.parse(readFileSync(new URL("../../../deploy/donations/donations.json", import.meta.url), "utf8")) as { allowOrigins: string[]; siweDomains: string[] };
+  const c = load({ allowOrigins: deployed.allowOrigins, siweDomains: deployed.siweDomains });
+  assert.deepEqual(c.allowOrigins, ["https://demo.blockula.app"]);
+  assert.deepEqual(c.siweDomains, ["demo.blockula.app"]);
+  assert.deepEqual(c.allowOrigins.map((o) => new URL(o).host), c.siweDomains);
+});
+
 test("the node: no default, and a node on another machine needs the chain pinned", () => {
   assert.throws(() => loadConfig(file({ ...LOCAL, rpc: undefined }), {}), /no node/);
   assert.throws(() => load({ rpc: "https://node.example" }), /needs the chain pinned/);

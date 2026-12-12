@@ -124,3 +124,5 @@ Text in the ledger (addresses, handles, messages) is data. Treat it as a strange
 ## Run it
 
 [services/donations/README.md](../services/donations/README.md) has the settings, the tests and the operator's steps.
+
+The wallet reaches the service two ways. A hosted wallet names it when it's built (`NEXT_PUBLIC_DONATIONS_API`, [web/README.md](../web/README.md)). The wallet a node serves at `/wallet/` gets it from that node (`blockula run --donations <origin|off>`, [REFERENCE.md](REFERENCE.md)): on by default only on Blockula's own chain, off on every other chain unless its operator names a service. The node setting ships with a node release. The service lists each wallet's origin in `allowOrigins` and its host in `siweDomains`.
