@@ -15,8 +15,8 @@
   "dailyCapFang": "50000",
   "floorFang": "100",
   "maxWallets": 5,
-  "siweDomains": ["blockula.app"],
-  "allowOrigins": ["https://blockula.app"],
+  "siweDomains": ["demo.blockula.app"],
+  "allowOrigins": ["https://demo.blockula.app"],
   "listen": "127.0.0.1:8787",
   "payouts": true,
   "anchor": false
