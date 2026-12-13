@@ -4,7 +4,7 @@ People donate USDC on Base to the treasury to help pay for hosting. This service
 
 FANG has no value. It is a thank-you to donors, nothing more.
 
-**Not deployed.** Nothing here runs anywhere yet. "Hosting on Fly" below is for later.
+**Deployed, with sends switched off.** The service runs on Fly as the app `blockula-donations` ("Hosting on Fly" below), with `DONATIONS_PAYOUTS=false`: donations are read and credited, and no FANG thank-you is signed or sent.
 
 | | |
 |---|---|
@@ -183,7 +183,7 @@ Keep a copy of `/ledger.json` off the machine for this.
 
 ## Hosting on Fly
 
-For later. Not deployed. One machine, a 1 GB volume at `/data`, served on its fly.dev name. The files are in [deploy/donations](../../deploy/donations).
+How the deployed app (`blockula-donations`) was set up. One machine, a 1 GB volume at `/data`, served on its fly.dev name. The files are in [deploy/donations](../../deploy/donations).
 
 1. `fly apps create blockula-donations`, then `fly volumes create data --size 1 --region iad -a blockula-donations`.
 2. In `deploy/donations/fly.toml`, set `DONATIONS_START_BLOCK` under `[env]`: a Base block just before the first donation that should count. The machine refuses to start without it. For a first look, set `DONATIONS_PAYOUTS = "false"` too.

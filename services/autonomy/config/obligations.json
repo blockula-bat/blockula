@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "note": "Monthly list prices in USD. Phase 0 reads this file and pays nothing. A bill with dueDay recurs on that day of each month (UTC); the day is an assumption until an invoice says otherwise. A bill with nextDue recurs monthly from that date. A bill with neither has no charge to schedule.",
+  "obligations": [
+    { "id": "fly-demo", "service": "Fly app blockula-blockula-demo (validator, public RPC, wallet)", "tier": 1, "monthlyUsd": "5.00", "dueDay": 1, "source": "repo estimate, deploy/README.md" },
+    { "id": "agentgates-a", "service": "Agentgates VM A (validator)", "tier": 1, "monthlyUsd": "14.40", "nextDue": "2027-01-10", "source": "operator" },
+    { "id": "agentgates-b", "service": "Agentgates VM B (autonomy runner, planned use)", "tier": 2, "monthlyUsd": "14.40", "nextDue": "2027-01-10", "source": "operator" },
+    { "id": "fly-donations", "service": "Fly app blockula-donations", "tier": 2, "monthlyUsd": "2.10", "dueDay": 1, "source": "operator" },
+    { "id": "porkbun", "service": "Porkbun (site hosting, domain)", "tier": 3, "monthlyUsd": "3.00", "dueDay": 1, "source": "assumed until invoiced" },
+    { "id": "x-api", "service": "X API (pay-as-you-go, governed by the X guard)", "tier": 4, "monthlyUsd": "0", "source": "placeholder: spend is capped by config/x-guard.json, not billed here" },
+    { "id": "vercel", "service": "Vercel wallet previews", "tier": 4, "monthlyUsd": "0", "source": "assumed" }
+  ]
+}

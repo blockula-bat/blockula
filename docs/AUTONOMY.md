@@ -1,0 +1,370 @@
+# Autonomous Blockula
+
+A plan for the project to pay its own hosting, write its own posts and pick its own work, inside limits that code enforces. **Phase 0 (shadow) is built** and lives in [services/autonomy](../services/autonomy). Everything else on this page is planned: not built, not deployed, not funded.
+
+FANG, Hunts and Soul have no value. Nothing here assigns them one.
+
+Phase 0 pays nothing, posts nothing, signs nothing and sends no transaction. It reads, computes and writes a report for the owner.
+
+## North Star and objectives
+
+**The most useful chain that an ordinary person can still contribute to and host.** Growth that pushes a validator off a 5 USD machine counts as a regression.
+
+| # | Objective | Metric | Target (6 months) | Data source |
+|---|---|---|---|---|
+| U1 | Usefulness | Accounts active in 7 days, bots excluded | 3 times the 2026-12-13 baseline (313) | `/api/status` `pulse.active_7d` |
+| U3 | Usefulness | Time from `claude mcp add` to a first confirmed tx | Under 3 minutes, tested weekly | A scripted run of [PLAYGROUND.md](PLAYGROUND.md) on a dev chain |
+| G1 | Growth | Active validators | 12, no single operator able to halt | `/api/validators` |
+| G3 | Growth | Active `.boo` names | 2 times the baseline | `/api/names` |
+| G4 | Growth | Merged PRs from outside contributors a month | 8 | GitHub, `/api/claims` |
+| G5 | Growth | Accounts with at least 5 Soul | 25 | `/api/souls` |
+| A1 | Host access | Validator memory | Under 512 MB resident | [RUN-A-NODE.md](RUN-A-NODE.md), `/metrics` |
+| A2 | Host access | Validator disk | Fits a 3 GB volume half empty | [RUN-A-NODE.md](RUN-A-NODE.md) |
+| A3 | Host access | Full node disk growth | Under 150 MB a day at current load | [OPERATIONS.md](OPERATIONS.md) |
+| A4 | Host access | Validator upload a month | Under 1.2 TB | [RUN-A-NODE.md](RUN-A-NODE.md) |
+| A5 | Host access | Monthly cost of one validator | At most 5 USD | [BECOME-A-VALIDATOR.md](BECOME-A-VALIDATOR.md) |
+| S1 | Sustainability | Hosting runway | At least 3 months | The budget engine |
+
+A1 to A5 are hard gates, never weights: a feature whose benchmark breaches one is not selected, whatever else it scores.
+
+## Owner decisions (2026-12-13)
+
+| Question | Decision |
+|---|---|
+| Wait for the GREEN reserve (116.70 USDC) before starting? | No. Start hosting-only. The OpenRouter budget is 0 below one month of hosting cover. |
+| Treasury custody | A multisig is acceptable. The signers are not chosen. See [A 2-of-3 treasury](#a-2-of-3-treasury). |
+| X posting | The owner's own pay-as-you-go X API key is used, so posting needs hard usage and spend caps enforced by code, failing closed. See [The X API guard](#the-x-api-guard). |
+| A bot account on chain | Yes: the bot may hold a small FANG account of its own to create and award Hunts, under a cap. See [The bot's Hunt account](#the-bots-hunt-account). |
+
+## What Phase 0 does
+
+One command does one shadow run:
+
+```bash
+npm install
+npm run build -w @blockula/sdk
+npm run shadow -w @blockula/autonomy
+```
+
+It writes `autonomy-out/report.md` and `autonomy-out/report.json` (the folder is gitignored; `--out DIR` moves it), and keeps its state in `autonomy-out/state`. A run:
+
+1. **Reads the treasury's USDC balance on Base**, read-only, from two public endpoints that must agree, 30 blocks under the lower head. It holds no key.
+2. **Computes the runway**: months of cover, the mode, the ordered bill queue (what it would pay and when) and the OpenRouter budget. It pays nothing.
+3. **Builds a fact pack** from a node's read-only API and from the repository, and fills **draft posts** from fixed templates. No model writes anything in Phase 0.
+4. **Lints** each draft and **fact-checks** it against two nodes.
+5. **Asks the X guard**, which refuses every call with the reason `shadow`. No X credential is loaded.
+6. **Records everything** in a hash-chained audit log, and writes the report.
+
+The owner reads the report, posts a passing draft by hand if they like, and records that with `npm run mark-posted -w @blockula/autonomy -- <draft id>`, so later drafts must end differently. `npm run verify-log -w @blockula/autonomy` checks the audit log.
+
+It exits non-zero only on an internal error. An endpoint that doesn't answer, a balance that couldn't be read or a draft that fails are results, and are in the report.
+
+| Piece | Where |
+|---|---|
+| Budget engine | `services/autonomy/src/budget.ts`, `config/obligations.json` |
+| Balance reader | `src/base.ts` |
+| Fact pack and drafter | `src/facts.ts`, `src/drafts.ts` |
+| Copy linter | `src/linter.ts` |
+| Two-node fact check | `src/factcheck.ts` |
+| X API guard | `src/xguard.ts`, `config/x-guard.json` |
+| Audit log | `src/audit.ts` |
+| Bot account script | `src/bot-account.ts`, `config/bot-account.json` |
+
+## Budget engine
+
+**Inflows.** USDC on Base sent to the treasury, `0xbbd310F34D3c36Ba47960f68618870FbA551B4B3` ([DONATIONS.md](DONATIONS.md)).
+
+**Obligations**, monthly, at list price, from `services/autonomy/config/obligations.json`:
+
+| Tier | Service | USD a month | Next due |
+|---|---|---|---|
+| 1 | Fly app `blockula-blockula-demo` (validator, public RPC, wallet) | 5.00 | Monthly |
+| 1 | Agentgates VM A (validator) | 14.40 | 2027-01-10 |
+| 2 | Agentgates VM B (autonomy runner, planned use) | 14.40 | 2027-01-10 |
+| 2 | Fly app `blockula-donations` | 2.10 | Monthly |
+| 3 | Porkbun (site hosting, domain) | 3.00, assumed until invoiced | Monthly |
+| 4 | X API | 0: pay-as-you-go, capped by the X guard | n/a |
+| 4 | Vercel wallet previews | 0 | n/a |
+
+`H` is their sum: **38.90 USD a month**. `B` is the confirmed USDC in the treasury, and `C = B / H` is the months of cover. Money is counted in whole millionths of a dollar, never in floats.
+
+| Mode | Condition | Hosting | OpenRouter | Posting (planned) |
+|---|---|---|---|---|
+| GREEN | C ≥ 3 | All tiers | By formula, up to 150 USD a month | Up to 3 a day |
+| YELLOW | 1 ≤ C < 3 | All tiers | By formula, up to 25 USD a month | Up to 2 a day |
+| RED | 0.25 ≤ C < 1 | Tiers 1 and 2, in order | 0 | 1 a day at most, from templates |
+| ZERO | C < 0.25, or the next tier 1 bill can't be paid | Tier 1 only, oldest due first | 0 | None |
+
+A move to a worse mode applies at once. A move to a better one needs the better condition to hold for 72 hours, so one donation doesn't flip the system back and forth. The engine sees the condition only when it runs, so the 72 hours are measured across runs.
+
+**The bill queue** is tier order, then due date. A bill would be paid 7 days before it is due. A tier N+1 bill is never funded while a tier N bill due within 30 days is unfunded. Phase 0 only lists the queue.
+
+**OpenRouter budget.** A fixed share of the surplus above one month of hosting, so it can never eat that month:
+
+```
+S      = max(0, B - H - Q)                 Q: spends already queued (0 in hosting-only mode)
+A_raw  = 0.20 * S
+A_cap  = 150 in GREEN, 25 in YELLOW, 0 otherwise
+A_tgt  = min(A_raw, A_cap)
+A(t)   = A_tgt                             when A_tgt is lower: cuts apply the same day
+       = A(t-1) + 0.3 * (A_tgt - A(t-1))   otherwise: rises are smoothed, once a day
+```
+
+Below one month of cover `S` is 0, so the budget is 0.
+
+**At 21 USDC:** `C = 0.53`, RED. The queue funds tier 1 (5.00 + 14.40) and holds 1.60. Tier 2 is short by 14.90. YELLOW needs 38.90 USDC and GREEN 116.70. **At 500 USDC:** `S = 461.10`, the target is 92.22 USD a month, and the first day's budget is 27.67.
+
+**At ZERO (planned).** A watchdog with no model in it pays what tier 1 it can, alerts the owner, publishes the mode and what will lapse, and stops posting, PR work and every OpenRouter call. It never borrows, never moves or offers FANG to cover costs, never touches the FANG treasury, and never posts an appeal that implies anything in return.
+
+## Spending controls (planned)
+
+Nothing in Phase 0 can spend. When spending is built:
+
+| Control | Design |
+|---|---|
+| Cold treasury | The existing Base address. The agent never holds a treasury key. A 2-of-3 multisig is planned (below). |
+| Ops hot wallet | A separate Base address holding at most `1.25 × H`, topped up weekly by a human or multisig transfer, or by an allowance with a cap per period. |
+| Spender | Deterministic code. No model is in the signing path. Its input is a typed payment request (payee id, amount, invoice hash), never free text. |
+| Payee allowlist | Each payee's address or checkout origin is pinned in signed config. Any other destination is refused and raises an alert. |
+| Caps | 20 USDC a payment (or the pinned monthly price plus 10%, if lower), 25 USDC a day, `H + A(t) + 10%` a month. |
+| Timelock and veto | A spend over 50 USDC, a prepay beyond one month or a payee change waits 48 hours with a notice to the owner, who can cancel it. A payee address change waits 7 days and needs a human signature. |
+| Kill switch | Three independent ones: a signed `halt` file on the runner, revoking the hot wallet's allowance on Base, and revoking the OpenRouter and X credentials. |
+| Ledger | Every decision and payment in a hash-chained ledger, published. |
+
+**The FANG treasury is out of scope.** It is a keyless account that only a passed `TreasurySpend` proposal moves, and those are refused before `governance_spend_height` ([GOVERNANCE.md](GOVERNANCE.md)). The agent holds no key that could move it and never drafts a spend proposal.
+
+## Posting pipeline
+
+```
+facts -> draft -> linter -> fact check (two nodes + repo) -> X guard -> veto window -> post -> audit log
+```
+
+Built in Phase 0: the facts, template drafts, the linter, the fact check, the guard and the audit log. Planned: a model that drafts from the fact pack, the veto window, and posting.
+
+**Facts.** The drafter sees only a fact pack built by code: counts and versions from `/api/status`, `/api/validators` and `/api/hunts`, the newest version in `CHANGELOG.md`, and doc paths. It gets no replies, mentions, DMs, issue bodies, Hunt titles, memos or labels. Each number, version and path in a draft is a claim `{span, value, source}`.
+
+**Linter rules.** Deterministic. A draft that fails is discarded, never repaired. Every violation is returned with its rule id.
+
+| Rule id | Check |
+|---|---|
+| `length` | At most 280 characters by X's weighted count. A link counts 23. |
+| `dashes` | No em or en dashes. |
+| `contrast` | No "Not X. Y." (a negating sentence, then a short corrective one), and no "not just". |
+| `fragment_triad` | No three sentences in a row of 3 words or fewer. |
+| `marketing` | No marketing adjectives (revolutionary, seamless, powerful, cutting-edge, game-changing, groundbreaking, innovative, robust, blazing, next-gen, world-class and the like). |
+| `banned_word` | Not the production-network word, "demo", "example", or "coin value". A link holding one fails too. |
+| `future_value` | No future-value wording: "will be worth", "to the moon", "early", "soon", "upside", "moon", "pump". |
+| `fang_wording` | In a post that mentions FANG: no buy, sell, invest, price, return, sale, or their inflections. Never APR or yield. |
+| `funders` | The people who give are "donors". Financing-role nouns fail. |
+| `programs` | Always "programs". |
+| `tinker_hook` | Something to run or open: a command, an `/api` path, a doc path, or an allowlisted link. |
+| `closer_sourced` | The final sentence carries a claim or an allowlisted link. |
+| `closer_repeat` | The final sentence's normalized edit similarity to every earlier closer is under 0.6. |
+| `ai_filler` | No filler: "whatever", "that's the whole point", ", each.", "Slowly, then all at once". |
+| `address` | No `0x` or `boo1` address that isn't on the allowlist. |
+| `balance_figure` | No wallet balance figure. |
+| `links` | Links only to `blockula.app` and its subdomains, `github.com/jackdishman/blockula`, and `npmjs.com/package/@blockula`. |
+
+**Fact check.** Every chain claim is read again from two nodes (`services/autonomy/config/autonomy.json`). Both must be on the pinned chain `blockula-demo-2`, report the same genesis hash, and give the value the draft states. Repository claims are read again from the files. A mismatch, a failed read, a second node that is unset, or a digit no claim covers kills the draft.
+
+**Rate limits and rollback (planned).** At most 3 posts a day, at least 4 hours apart, none within 30 minutes of a release tag, and a 24-hour pause after any deletion. A post is deleted only for a factual error, a rule breach or a leaked private detail. Replies, quote posts, DMs and follows stay out of scope in every phase.
+
+**Retiring owner approval:**
+
+| Phase | Behaviour | Exit criteria |
+|---|---|---|
+| P0 Shadow (built) | Drafts go to the report. The owner posts by hand | 30 consecutive drafts with at least 95% approved unedited, 0 linter escapes, 0 fact errors |
+| P1 Veto window (planned) | Auto-post after 6 hours unless vetoed. One post a day | 60 posts, at most 1 veto per 30, 0 deletions for rule breaches |
+| P2 Short window (planned) | 1-hour window, up to 3 a day | 90 days, veto rate under 2%, a clean monthly audit of 20 posts |
+| P3 Full auto (planned) | No window. Weekly sampled audit. The kill switch stays | Any rule breach returns the pipeline to P1 |
+
+### The X API guard
+
+Every call to the X API, in any phase, must first be authorized by `services/autonomy/src/xguard.ts`. The guard only answers "may this call be made" and counts the call when the answer is yes. It never reads the key and has no way to send.
+
+| Cap (`config/x-guard.json`) | Default |
+|---|---|
+| `maxPostsPerDay` | 3 |
+| `minMinutesBetweenPosts` | 240 |
+| `maxApiCallsPerDay` | 20 |
+| `maxApiCallsPerMonth` | 300 |
+| `maxEstimatedSpendUsdPerMonth` | 5.00 |
+
+Estimated spend comes from a cost per call kind in the same file. Those costs are conservative placeholders, to be confirmed against X's pay-as-you-go pricing before any phase above 0.
+
+It fails closed: a missing or unreadable config, a missing or corrupt counter file, a clock that went backwards, a call kind with no cost, a counter that can't be written, or any cap reached refuses the call. Counters live in a local JSON file written atomically, and are never reset by code.
+
+`phase` is 0 in the config, and in phase 0 every call is refused with the reason `shadow`. A second lock is in the code: `CODE_PHASE_CEILING` is 0, so a config that asks for a higher phase is refused until the code changes too. Phase 0 code loads no X credential.
+
+## Feature selection (planned)
+
+| Input | Signal | Trust handling |
+|---|---|---|
+| Hunts | Distinct funders per issue, counted only if they hold Soul or a verified link. FANG amounts are ignored: faucet FANG is free | Titles are untrusted. Only issue numbers and counts cross the boundary |
+| GitHub issues | Labels, reactions from accounts older than 90 days, linked PRs | Bodies are summarised by a quarantined model into a fixed schema |
+| Donor input | A capped advisory signal (below) | An enumerated choice, no free text |
+| Governance | Passed proposals bind. Open ones inform | Proposal text is untrusted |
+| Telemetry | The objectives table, CI flake rates, `/metrics` | First-party numbers only |
+| Security reports | Always pre-empt the queue | Human-only ([SECURITY.md](../SECURITY.md)) |
+
+Each candidate is scored 0 to 5 per row, and code computes the total:
+
+| Criterion | Weight |
+|---|---|
+| Usefulness (U1, U3) | 30% |
+| Chain growth (G1 to G5) | 20% |
+| Contributor and host accessibility (A1 to A5) | 20%. Any projected breach is a hard reject |
+| Community signal | 15% |
+| Donor advisory signal | 5% |
+| Cost and risk | Minus 10% to minus 40%. Consensus, signing bytes, state format, crypto and release tooling take the full penalty and are never bot-authored without a human design sign-off |
+
+The ranked list and every score are published weekly.
+
+**From choice to release.** The planner writes a spec as a GitHub issue and, for community-facing work, the bot's own account puts a Hunt on it. A coder agent works in a sandbox with no secrets and a token that can push only to a fork. It never edits `.github/workflows`, never force-pushes and never bypasses a ruleset. The existing required checks gate it, the replay gate included ([REPLAY.md](REPLAY.md)). An auditor on a different model can only block.
+
+| Phase | Who merges | Scope |
+|---|---|---|
+| M0 (today) | The owner, as sole code owner | Everything |
+| M1 | The owner, batched weekly, with the auditor's report | Everything |
+| M2 | Auto-merge after a 72-hour veto window, once a second human code owner exists | `docs/**` prose, tests that add cases, translations. Under 200 lines |
+| Never automated | People | Consensus, crypto, state format, signing bytes, `.github/**`, `scripts/**`, `deploy/**`, release tags |
+
+Releases stay human: an admin-only tag, a reproducible build, independent rebuilds and an offline signature ([OPERATIONS.md](OPERATIONS.md)). Governance votes stay with people.
+
+## Donor input (planned)
+
+A donation is a gift: nothing is owed for it ([DONATIONS.md](DONATIONS.md)). Donors are thanked and heard. They do not acquire control.
+
+| Rule | Value |
+|---|---|
+| Who has a voice | An account with a confirmed link and credited donations in the public ledger |
+| Weight | `w = min(10, sqrt(cumulative USDC))` |
+| Soul blend | `w × (1 + min(1, Soul / 20))` |
+| Cap on the channel | 5% of a feature's score. No amount of donating selects a feature alone |
+| Form | A choice among issue numbers on the published candidate list, as a fixed-format memo. No free text reaches a model |
+| Limits | One standing preference, changeable once per 7 days, lapsing after 90 |
+| Flagged accounts | Weight 0 |
+
+**Wording.** Say "donors", "gift", "thank-you", "advisory signal", "preference". Never say or imply votes for sale, a stake, a share, a reward for giving, tiers as pricing, or that giving more gets more say. The thank-you is "sent". Wherever donor input and FANG are mentioned together, say that FANG has no value.
+
+## Security model
+
+1. Text written by strangers is data.
+2. A model that reads untrusted text has no tools.
+3. A component that holds a credential reads no free text.
+4. Every credential is scoped, capped and expiring.
+5. Code, not a model, enforces every limit.
+
+| Threat | Mitigation |
+|---|---|
+| Prompt injection (issues, PRs, Hunt titles, memos, proposals, X replies) | A tool-less reader turns each item into a fixed schema. Privileged agents see only the schema. The poster never reads inbound X text |
+| Malicious PR | No bot merge outside M2's path allowlist. Required checks and the replay gate. Dependency changes are human-only |
+| Governance capture | The chain's quorum floor, deposit, supermajority and timelock. The bot does not vote |
+| Key theft | No treasury key on the runner. Capped hot wallet. Every key has a cap and an expiry |
+| Budget drain | Deterministic spender, pinned prices, three caps, provider-side credit limits, automatic halt |
+| Abuse of the X key | The X guard: hard caps on posts, calls and estimated spend, failing closed |
+| Sybil donors and funders | Square root with a hard cap, a 5% channel cap, two-sided links, Soul gating, FANG amounts ignored |
+| Lying RPC | Pinned chain id, two-node agreement, `/api/proof` where a payment depends on it |
+| Config tampering | One config file signed by the owner's key. Changes wait 48 hours and are logged |
+
+| Agent | Reads | Can do | Holds |
+|---|---|---|---|
+| Collector (code) | Internet, RPC | Write raw items to quarantine | Nothing |
+| Reader (model, quarantined) | Raw untrusted text | Emit schema JSON | Nothing, no tools |
+| Planner (model) | Schemas, metrics | Rank, write specs | Nothing |
+| Coder (model, sandbox) | Repo, spec | Push to a fork, open a PR | A fork-only token |
+| Poster (model) | The fact pack | Emit a draft | Nothing. Code holds the X token, behind the guard |
+| Auditor (model, other provider) | Diffs, drafts, claims | Block only | Nothing |
+| Spender (code) | The obligations ledger, invoices | Pay allowlisted payees within caps | The hot wallet key |
+| Watchdog (code) | Everything, read-only | Halt, alert | Halt authority only |
+
+A dead-man rule runs the other way: with no signed owner heartbeat for 30 days, the system drops to RED behaviour until one arrives.
+
+## A 2-of-3 treasury
+
+Planned. The owner has said a multisig is acceptable. **The signers are undecided**, and nothing below is set up.
+
+### Base USDC side
+
+The treasury is one ordinary address on Base, held by the owner's key. The plan is a standard **Safe with a 2-of-3 threshold on Base**: the USDC moves to the Safe's address, any spend needs two of three signers, and the autonomy runner is never one of them. Moving means a new treasury address, so the donation service's `TREASURY` (`services/autonomy/config/autonomy.json` and `services/donations/src/config.ts`), the docs and the wallet's Donate page would all change with it. Until signers are chosen the treasury stays as it is.
+
+### Blockula side: what exists today
+
+**A Blockula account can require k-of-n today.** It is native, in protocol v1, with no program involved:
+
+- `Action::MultisigCreate { owners, threshold }` (tag 42, `node/src/types.rs`) makes the sending account M-of-N over its owner keys. `governance::multisig_create` (`node/src/governance.rs`) requires `owners` to be exactly the account's current owner keys and `1 ≤ threshold ≤ owners`. An account holds at most 16 keys (`chain::MAX_KEYS`).
+- Keys join an account by `Action::AddKey { key_id, label, role, public_key, pop }` with `KeyRole::Owner` or `KeyRole::Session { limit, period_blocks, expires_at }` (`types.rs`), and leave by `RemoveKey`. A key is added only with its own proof of possession, so nobody is made a signer without consenting.
+- Once an account is a multisig, `governance::check_multisig_admission` refuses every transaction an owner key signs except `MultisigPropose { action }` (tag 43) and `MultisigApprove { id, action_digest }` (tag 44). The stored action runs, as the account, in the transaction that brings the approvals of current owner keys to the threshold (`governance::multisig_propose`, `governance::multisig_approve`; the record is `governance::Multisig { threshold, created_at, pending }`).
+- An approval binds the action by `types::action_digest` (BLAKE3 of its encoding), so a node can't show a co-signer one action and have them approve another.
+- A transaction still carries one signature. The threshold is met by separate transactions from separate owner keys, not by several signatures on one.
+- Proposals expire after `multisig_expiry_blocks` (7 days by default). At most 32 are open per account (`MAX_MULTISIG_PENDING`). An approved `AddKey` or `RemoveKey` can't leave fewer owner keys than the threshold.
+- It can't be undone: the threshold can change (propose `MultisigCreate` again), but a multisig never becomes an ordinary account.
+- Session keys on a multisig account keep working within their limits, and sign transfers only.
+- A multisig proposal can hold any action except another multisig action, a Ghost Mode action or a program action (`Action::check_format`).
+
+Clients exist too: `blockula multisig create | propose | approve | show`, the SDK's `multisigCreate`, `multisigPropose` and `multisigApprove`, the wallet's **Shared accounts** pages, and the MCP's `multisig_show`, `multisig_propose_send` and `multisig_approve` ([GOVERNANCE.md](GOVERNANCE.md), "Multisig accounts").
+
+So a 2-of-3 for a Blockula-side ops or bot account needs **no node change**. It needs three people's owner keys added to one account with their grant codes, then one `MultisigCreate` with `threshold: 2`. A bot key can be one of the three owners: it could propose a `CreateHunt` or an `AwardHunt`, and nothing would happen until a person approved it. Or the bot can hold a session key on the account, which can only send transfers within its limit. Both are planned, and neither is set up.
+
+### What a program could do
+
+Programs ([PROGRAMS-V0.md](PROGRAMS-V0.md)) can hold FANG: a program has an account, takes transfers if it was created with `accepts_transfers`, and pays out with the `transfer` host function, under the chain's `program_value_cap`. A program can't check a signature today: the host functions in force are the subset in `node/vm/src/abi.rs`, and `ml_dsa65_verify` and `verify_account_sig` from the design are not among them. What a program can do is count approvals by caller: each signer sends a call from their own account, the program reads `caller`, and it pays once enough distinct callers on its list have approved. That would work as a k-of-n vault for FANG only, on a chain with programs on.
+
+It is not needed, and it is the weaker choice: the native multisig covers every action, is in the wallet and the CLI, and needs no deployed code. Programs are also experimental and off unless a chain turns them on.
+
+### What would need a node change (planned, not done)
+
+- **Weighted or role-based signers** (a signer whose approval counts twice, or a 2-of-3 for spending with a different rule for key changes). Today every owner key counts once and one threshold covers every action.
+- **A multisig that holds a program action.** `Action::check_format` refuses tags 62 to 64 and 69 inside a proposal.
+- **A spending limit per proposal or per period on the multisig itself.** Today a limit exists only on a session key.
+- **Turning a multisig back into an ordinary account.** There is no such action.
+- **Signature checks inside programs** (`ml_dsa65_verify`, `verify_account_sig`), behind a new protocol version.
+
+None of these is needed for a plain 2-of-3.
+
+## The bot's Hunt account
+
+The bot may hold one small account to create and award Hunts. `CreateHunt` and `AwardHunt` need an owner key (a session key signs transfers only), so this is an account of the bot's own, never a session key on someone else's.
+
+**The script.** `npm run bot-account -w @blockula/autonomy` is a dry run: it prints what would happen and makes nothing. With `--write` it generates an ML-DSA-65 key offline with `@blockula/sdk` (`Wallet.generate()`; the address is `bech32m("boo", BLAKE3(public key))`), writes the seed to `~/.blockula-autonomy/bot-hunt-account.json` (mode 0600, in a folder of mode 0700, never replacing a file), and prints only the `boo1…` address. It contacts no node: nothing is registered, funded or submitted. The key has not been made.
+
+**Proposed caps** (`services/autonomy/config/bot-account.json`). They are proposals for the owner, and nothing enforces them yet, because Phase 0 sends no transaction:
+
+| Cap | Proposed |
+|---|---|
+| Account balance | At most 20,000 FANG |
+| One Hunt | At most 1,000 FANG |
+| Open Hunts | At most 5 |
+| Awarded per 30 days | At most 5,000 FANG |
+| Awards | Only on pull requests merged by a human maintainer |
+
+The balance cap can't be enforced by the account itself (anyone can send FANG to any account), so the planned rule is that the bot returns any excess to its sender or leaves it unspent, and the caps on Hunts and awards are what bind. Making the account a 2-of-3 multisig with the bot as one owner (above) would put a person's approval on every Hunt and award.
+
+**Funding options.** FANG has no value, and funding this account is not a payment for anything.
+
+- **The faucet**, within its normal limits (100 FANG a request, once an hour per address).
+- **FANG gifted by community members**, sent by ordinary transfer.
+- **A governance `Distribution` or `TreasurySpend` proposal**, written and voted by people, after `governance_spend_height` (block 7,862,400). The bot never drafts one.
+- **Contribution-pool rewards** for the bot's own merged work, if the pool's rules allow it. Today a claim needs Soul or a vouch, an agent's claims credit its human sponsor, and rewards vest over about 90 days, so this needs the owner's decision on who the sponsor is.
+
+**Never used to fund it:** the validator accounts (`salem`, `wicked`), validator stake, `dish.boo`, or the owner's personal accounts.
+
+## Rollout
+
+| Phase | Scope | Exit criteria |
+|---|---|---|
+| 0 Shadow (built) | The budget engine computes modes and proposed payments and pays nothing. Drafts go to the owner. No keys on the runner | The engine matches the owner's real payments for one full cycle with 0 wrong payees or amounts. The poster meets P0's exit |
+| 1 Capped hands (planned) | A hot wallet with caps, renewals for USDC payees only, every payment in a 48-hour veto window. Poster P1. Bot PRs under M1 | 2 renewal cycles with 0 vetoes for cause. Runway YELLOW or better |
+| 2 Routine autonomy (planned) | Allowlisted renewals at pinned prices with no window. OpenRouter top-ups by formula. Poster P2. Donor preferences and Hunt signals feed the rubric | 90 days, 0 security incidents, 0 cap breaches, runway GREEN for 30 days |
+| 3 Broad autonomy (planned) | Poster P3. M2 auto-merge, only with a second human code owner. The treasury on a multisig | Reviewed every quarter. Any incident drops one phase |
+| 4 Research (planned) | An advisory merge jury, governance-funded FANG grants by ordinary proposals written and voted by people | Separate designs |
+
+**Dates the engine tracks from day one:** the Agentgates renewals on 2027-01-10, the donation service's session key expiring about 2027-03-12, and treasury spend proposals opening at block 7,862,400.
+
+### Still open
+
+- Whether Fly and Porkbun take USDC. If not, the owner's card pays and the engine reimburses one pinned address at the pinned price.
+- X's pay-as-you-go prices, to replace the guard's placeholder costs.
+- The treasury's three signers.
+- Who sponsors the bot's contribution claims, if it makes any.
+- Where veto notices go, and what counts as a signed veto and heartbeat.

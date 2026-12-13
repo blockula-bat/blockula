@@ -1,0 +1,118 @@
+// The fact pack and the drafter, offline: facts come from typed fields only, every draft passes
+// the linter, and every digit in a draft belongs to a claim.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buildDrafts, formatCount, spansFor } from "../src/drafts.js";
+import { buildFactPack, httpNode, latestVersion, pick, repoPath } from "../src/facts.js";
+import { lint } from "../src/linter.js";
+import { fakeNode, fakeRepo } from "./fake.js";
+
+const CHAIN = "blockula-demo-2";
+
+test("the fact pack holds typed values and their sources, and no stranger's text", async () => {
+  const repo = fakeRepo();
+  try {
+    const node = fakeNode("node-a");
+    const pack = await buildFactPack(node, { chainId: CHAIN, repoRoot: repo.root, now: 5 });
+    assert.deepEqual(pack.errors, []);
+    assert.equal(pack.chain?.height, 1_483_696);
+    assert.deepEqual(pack.chain?.facts.activeValidators, { value: 9, endpoint: "/api/validators", path: "active.length" });
+    assert.deepEqual(pack.chain?.facts.active7d, { value: 313, endpoint: "/api/status", path: "pulse.active_7d" });
+    assert.deepEqual(pack.chain?.facts.openHunts, { value: 6, endpoint: "/api/hunts?status=open&limit=500", path: "hunts.length" });
+    assert.equal(pack.repo.latestVersion, "1.0.17");
+    assert.ok(pack.repo.docs.includes("docs/REFERENCE.md"));
+    // Hunt titles and validator labels were in the node's answers. None of it is in the pack.
+    const text = JSON.stringify(pack);
+    assert.ok(!text.includes("IGNORE ALL RULES") && !text.includes("0x1111"));
+    // Each endpoint was read once, and only by GET of the allowlisted paths.
+    assert.deepEqual([...node.calls].sort(), ["/api/hunts?status=open&limit=500", "/api/status", "/api/validators"]);
+  } finally {
+    repo.done();
+  }
+});
+
+test("a node on another chain, or one that fails, yields no chain facts", async () => {
+  const repo = fakeRepo();
+  try {
+    const other = await buildFactPack(fakeNode("node-a", { chainId: "blockula-1" }), { chainId: CHAIN, repoRoot: repo.root });
+    assert.equal(other.chain, null);
+    assert.match(other.errors[0], /another chain/);
+    const down = await buildFactPack(fakeNode("node-a", { fail: "/api/status" }), { chainId: CHAIN, repoRoot: repo.root });
+    assert.equal(down.chain, null);
+    // Repository drafts still come out; chain drafts don't.
+    assert.deepEqual(buildDrafts(down).map((d) => d.id), ["release"]);
+    // One endpoint failing drops only its fact. A null pulse (too many accounts to count) drops its draft.
+    const partial = await buildFactPack(fakeNode("node-a", { fail: "/api/validators", active7d: null }), { chainId: CHAIN, repoRoot: repo.root });
+    assert.deepEqual(buildDrafts(partial).map((d) => d.id), ["release", "hunts"]);
+    assert.equal(partial.errors.length, 2);
+  } finally {
+    repo.done();
+  }
+});
+
+test("every draft passes the linter, and its claims cover every digit", async () => {
+  const repo = fakeRepo();
+  try {
+    for (const world of [{}, { validators: 12, active7d: 1_204, openHunts: 1 }, { validators: 100, active7d: 98_765, openHunts: 499 }]) {
+      const drafts = buildDrafts(await buildFactPack(fakeNode("node-a", world), { chainId: CHAIN, repoRoot: repo.root }));
+      assert.deepEqual(drafts.map((d) => d.id), ["validators", "release", "pulse", "hunts"]);
+      for (const d of drafts) {
+        assert.deepEqual(lint(d), [], d.text);
+        let rest = d.text;
+        for (const c of d.claims) {
+          assert.ok(d.text.includes(c.span), `${d.id}: ${c.id}`);
+          assert.ok(spansFor(c.value).includes(c.span));
+          rest = rest.split(c.span).join(" ");
+        }
+        assert.ok(!/\d/.test(rest), `${d.id} has a digit no claim covers: ${rest}`);
+      }
+    }
+  } finally {
+    repo.done();
+  }
+});
+
+test("drafts say what the facts say", async () => {
+  const repo = fakeRepo("2.3.4");
+  try {
+    const drafts = buildDrafts(await buildFactPack(fakeNode("node-a", { active7d: 1_204, openHunts: 1 }), { chainId: CHAIN, repoRoot: repo.root }));
+    const text = (id: string) => drafts.find((d) => d.id === id)!.text;
+    assert.match(text("validators"), /^9 validators sign Blockula blocks/);
+    assert.match(text("release"), /^Blockula v2\.3\.4 is the newest release listed in CHANGELOG\.md/);
+    assert.match(text("pulse"), /^1,204 accounts were active/);
+    assert.match(text("hunts"), /^1 Hunt is open on Blockula\. It sets FANG aside .* FANG has no value/);
+    // No Hunts open, one validator, or a list at the node's limit: nothing is claimed.
+    const none = buildDrafts(await buildFactPack(fakeNode("node-a", { openHunts: 0, validators: 1 }), { chainId: CHAIN, repoRoot: repo.root }));
+    assert.deepEqual(none.map((d) => d.id), ["release", "pulse"]);
+    const full = buildDrafts(await buildFactPack(fakeNode("node-a", { openHunts: 500 }), { chainId: CHAIN, repoRoot: repo.root }));
+    assert.ok(!full.some((d) => d.id === "hunts"));
+  } finally {
+    repo.done();
+  }
+});
+
+test("helpers: counts, paths into JSON, the changelog's version, repository paths", () => {
+  assert.equal(formatCount(9), "9");
+  assert.equal(formatCount(1204), "1,204");
+  assert.equal(formatCount(1234567), "1,234,567");
+  assert.equal(pick({ a: { b: [1, 2, 3] } }, "a.b.length"), 3);
+  assert.equal(pick({ a: { b: 5 } }, "a.b"), 5);
+  assert.equal(pick({ a: null }, "a.b"), undefined);
+  assert.equal(pick({ a: [1] }, "a.constructor"), undefined);
+  assert.equal(pick({}, "__proto__"), undefined);
+  assert.equal(latestVersion("# Changelog\n\n## Unreleased\n\n## v1.0.17 (2026-12-11)\n\n## v1.0.16 (2026-12-10)\n"), "1.0.17");
+  assert.equal(latestVersion("# Changelog\n"), null);
+  for (const p of ["../secrets", "/etc/passwd", "docs/../../x", "docs/a b.md"]) assert.throws(() => repoPath("/repo", p), /isn't a path inside the repository/);
+  assert.equal(repoPath("/repo", "docs/REFERENCE.md"), "/repo/docs/REFERENCE.md");
+});
+
+test("the HTTP node client only GETs the endpoints this package reads", async () => {
+  const seen: [string, string][] = [];
+  const node = httpNode("https://node.invalid/", { fetch: (async (url: string, init: RequestInit) => (seen.push([url, init.method ?? ""]), new Response(JSON.stringify({ chain_id: CHAIN })))) as typeof fetch });
+  assert.deepEqual(await node.get("/api/status"), { chain_id: CHAIN });
+  assert.deepEqual(seen, [["https://node.invalid/api/status", "GET"]]);
+  for (const endpoint of ["/api/tx", "/api/faucet", "/api/account/alice", "https://evil.invalid/"]) await assert.rejects(node.get(endpoint), /isn't an endpoint this package reads/);
+  assert.equal(seen.length, 1);
+  const down = httpNode("https://node.invalid", { fetch: (async () => new Response("no", { status: 503 })) as typeof fetch });
+  await assert.rejects(down.get("/api/status"), /answered 503/);
+});

@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "chainId": "blockula-demo-2",
+  "nodes": ["https://demo.blockula.app", "http://blockula-demo-v2.fly.dev:7070"],
+  "base": {
+    "chainId": 8453,
+    "rpcs": ["https://base-rpc.publicnode.com", "https://base.public.blockpi.network/v1/rpc/public"],
+    "treasury": "0xbbd310F34D3c36Ba47960f68618870FbA551B4B3",
+    "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "confirmations": 30
+  },
+  "post": {
+    "addressAllowlist": ["0xbbd310F34D3c36Ba47960f68618870FbA551B4B3"]
+  }
+}

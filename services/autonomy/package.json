@@ -1,0 +1,30 @@
+{
+  "name": "@blockula/autonomy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Autonomous Blockula, Phase 0 (shadow): a read-only budget engine, a post drafter with a deterministic linter and a two-node fact check, the X API guard, and a hash-chained audit log. It pays nothing, posts nothing and signs nothing",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test": "tsc --noEmit -p tsconfig.test.json && tsx test/money.ts && tsx test/audit.ts && tsx test/base.ts && tsx test/budget.ts && tsx test/linter.ts && tsx test/drafts.ts && tsx test/factcheck.ts && tsx test/xguard.ts && tsx test/bot-account.ts && tsx test/shadow.ts",
+    "shadow": "tsx src/cli.ts shadow",
+    "mark-posted": "tsx src/cli.ts mark-posted",
+    "verify-log": "tsx src/cli.ts verify-log",
+    "bot-account": "tsx src/bot-account.ts"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@blockula/sdk": "1.0.17"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "*",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

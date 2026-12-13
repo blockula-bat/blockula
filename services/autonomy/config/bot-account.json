@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "note": "Proposed caps for the bot's own Hunt account. Proposed, and enforced by nothing yet: Phase 0 creates no Hunt and sends no transaction. FANG has no value.",
+  "keyFile": "~/.blockula-autonomy/bot-hunt-account.json",
+  "caps": {
+    "maxBalanceFang": "20000",
+    "maxFangPerHunt": "1000",
+    "maxOpenHunts": 5,
+    "maxAwardedFangPer30Days": "5000",
+    "awardOnlyOnPrsMergedByAHumanMaintainer": true
+  },
+  "neverFundedFrom": ["the validator accounts (salem, wicked)", "validator stake", "dish.boo", "the owner's personal accounts"]
+}

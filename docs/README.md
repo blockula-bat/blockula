@@ -24,7 +24,8 @@
 | [EXPLORER.md](EXPLORER.md) | The web wallet's explorer pages and how to add one for a new feature |
 | [INTEGRATION.md](INTEGRATION.md) | For apps, services and bots that hold a chain's units for others |
 | [X-LINKING.md](X-LINKING.md) | Linking an X account to a Blockula account: the proof post, the on-chain record, checking a link, unlinking |
-| [DONATIONS.md](DONATIONS.md) | Donating USDC on Base to help pay for hosting: linking a Base wallet, the FANG thank-you tiers, the addresses, checking the public ledger (not live yet) |
+| [DONATIONS.md](DONATIONS.md) | Donating USDC on Base to help pay for hosting: linking a Base wallet, the FANG thank-you tiers, the addresses, checking the public ledger (running, with thank-yous switched off) |
+| [AUTONOMY.md](AUTONOMY.md) | Autonomous Blockula: the budget engine, the posting pipeline and its linter, the X API guard, a 2-of-3 treasury, the bot's Hunt account, and what Phase 0 (shadow) does today |
 | [PQ-TRANSPORT.md](PQ-TRANSPORT.md) | How validators' connections are keyed post-quantum |
 | [REPLAY.md](REPLAY.md) | The v1 replay gate every change to the node passes |
 | [BUG_BOUNTY.md](BUG_BOUNTY.md) | Reporting vulnerabilities: scope, rules and safe harbor (with [SECURITY.md](../SECURITY.md)) |
