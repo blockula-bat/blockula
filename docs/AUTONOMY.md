@@ -306,7 +306,7 @@ The threshold is 2.
 
 Read on 2026-12-13 from `https://demo.blockula.app`, with GETs only:
 
-- The name `dish.boo` is owned by the account `boo1tzvyaqpxfy362zdrvnzvd3f6v56c439vcycfjn46fj9m5le898hsj6r9t4` (`/api/names/dish`).
+- The name `dish.boo` is owned by the account `boo1tzvyaqpxfy362zdrvnzvd3f6v56c439vcycfjn46fj9m5le898hsj6r9t4` (`/api/name/dish`).
 - That account has one owner key, labelled "original key", an ML-DSA-65 key with key id `58984e80264923a509a364c4c6c53a65358ac4acc130994eba4c8bba7f2729ef`.
 
 This says who signer 1 is. It does not make that account a member of anything, because of how the protocol works: **a Blockula multisig's members are owner keys on the one shared account, never other accounts.** `MultisigCreate` requires its `owners` to be exactly the shared account's current owner keys, and a key joins an account only by `AddKey` with its own proof of possession (the details are under [Blockula side](#blockula-side-what-exists-today)). So the account that owns `dish.boo` can't be listed as a member of another account's multisig. Signer 1 takes part with an owner key added to the shared 2-of-3 account. The plain way is that each signer controls one owner key on that account, three keys in all. Listing whole accounts as members would take a protocol change, which is not planned.
