@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "note": "Hard caps for every X API call. Phase 0 refuses everything with reason \"shadow\". costPerCallUsd holds conservative placeholders: confirm them against X's pay-as-you-go pricing before any phase above 0.",
+  "phase": 0,
+  "maxPostsPerDay": 3,
+  "minMinutesBetweenPosts": 240,
+  "maxApiCallsPerDay": 20,
+  "maxApiCallsPerMonth": 300,
+  "maxEstimatedSpendUsdPerMonth": "5.00",
+  "costPerCallUsd": { "post": "0.05", "delete": "0.02", "read": "0.01" }
+}

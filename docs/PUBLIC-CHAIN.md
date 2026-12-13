@@ -17,7 +17,7 @@ This page says what "permanent" promises, what it doesn't, and what a value-bear
 
 ## Growing it: four or more independent validators
 
-Two validators run today, both the project's (`blockula-blockula-demo` and `blockula-demo-v2` on Fly). A BFT chain of `n` validators tolerates `f = ⌊(n−1)/3⌋` faulty ones, so two tolerate none, and four are the first set that survives one going down.
+Nine validators were active on 2026-12-13 (`/api/validators`; the chain started with two, `blockula-blockula-demo` and `blockula-demo-v2` on Fly). A BFT chain of `n` validators tolerates `f = ⌊(n−1)/3⌋` faulty ones, so two tolerated none, four are the first set that survives one going down, and nine tolerate two.
 
 1. Admit outside operators with the validator guide (cloud, port forwarding or a relay) until the set is at least 4, with at least 2 not the project's.
 2. Then retire one of the project's two, so that no one operator could halt the chain alone once the set is 5 or more.

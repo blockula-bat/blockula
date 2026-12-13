@@ -4,7 +4,7 @@ Donate USDC on Base to help pay for hosting. Linked accounts get FANG as a thank
 
 FANG has no value. A donation is a gift to the project: nothing is owed for it, and it isn't refunded automatically.
 
-**Not live yet.** The service that reads donations isn't running. Until it is, the wallet's pages say so.
+**Running, with thank-yous switched off.** The service that reads donations is deployed (the Fly app `blockula-donations`). It reads and credits donations and records links. Sending FANG thank-yous is switched off for now, so none is sent until that is turned on.
 
 ## Donate in 3 steps
 

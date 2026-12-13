@@ -1,0 +1,68 @@
+# Autonomy, Phase 0 (shadow)
+
+The first, read-only step of [autonomous Blockula](../../docs/AUTONOMY.md): a budget engine, a post drafter with a deterministic linter and a two-node fact check, the X API guard, and a hash-chained audit log.
+
+**Phase 0 pays nothing, posts nothing, signs nothing and sends no transaction.** It holds no key and loads no credential. Its only network use is reads: four JSON-RPC read methods on Base, and GETs of a Blockula node's `/api`.
+
+FANG has no value.
+
+## Run it
+
+From the repository's root:
+
+```bash
+npm install
+npm run build -w @blockula/sdk          # once: the package imports the SDK's build
+npm run shadow -w @blockula/autonomy    # one shadow run
+```
+
+It writes `autonomy-out/report.md` (for the owner) and `autonomy-out/report.json`, and keeps its state in `autonomy-out/state`. The folder is gitignored.
+
+| Command | What it does |
+|---|---|
+| `npm run shadow -w @blockula/autonomy -- [--out DIR] [--state DIR] [--config FILE]` | One shadow run |
+| `npm run mark-posted -w @blockula/autonomy -- <draft id>` | Records that the owner posted a passing draft by hand: its closer joins the history later drafts must differ from |
+| `npm run verify-log -w @blockula/autonomy` | Checks the audit log's hash chain |
+| `npm run bot-account -w @blockula/autonomy` | A dry run of making the bot's Hunt account key. `-- --write` makes it |
+| `npm test -w @blockula/autonomy` | Typecheck and every test. No network |
+
+The shadow run exits non-zero only on an internal error (a broken state file, a tampered audit log). An endpoint that doesn't answer, a balance that couldn't be read or a draft that fails are results, and are in the report.
+
+## What a run does
+
+1. **Balance** (`src/base.ts`). `balanceOf(treasury)` on USDC on Base, from two endpoints that must be on chain 8453 and agree on the block's hash and the balance, 30 blocks under the lower head. The HTTP client refuses every method but `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber` and `eth_call`. When they disagree or one fails, the balance goes unread and no runway is computed.
+2. **Budget** (`src/budget.ts`). From `config/obligations.json`: `H`, the months of cover, the mode (GREEN, YELLOW, RED, ZERO) with its 72-hour wait before any improvement, the bill queue in tier then due-date order with what it would pay and when, and the OpenRouter budget. All in bigint millionths of a dollar. Nothing is paid.
+3. **Facts and drafts** (`src/facts.ts`, `src/drafts.ts`). Counts and versions from `/api/status`, `/api/validators`, `/api/hunts` and the repository, never a stranger's text. Drafts come from fixed templates, each with its claims `{id, span, value, source}`.
+4. **Linter** (`src/linter.ts`). The rules are listed in [docs/AUTONOMY.md](../../docs/AUTONOMY.md#posting-pipeline). Every violation comes back with its rule id.
+5. **Fact check** (`src/factcheck.ts`). Each chain claim is read again from both nodes in `config/autonomy.json`, which must be on `blockula-demo-2` with the same genesis hash and give the value the draft states. Fewer than two nodes, a failed read, a mismatch, or a digit no claim covers fails the draft.
+6. **X guard** (`src/xguard.ts`). Asked once per draft. It refuses: `shadow`.
+7. **Audit log** (`src/audit.ts`). Every step is appended to `state/audit.jsonl`, each entry holding the hash of the one before, in the format of `services/donations/src/ledger.ts`. A log that doesn't verify is never appended to.
+
+## Config
+
+| File | Holds |
+|---|---|
+| `config/autonomy.json` | The pinned chain id, the two nodes, the two Base endpoints, the treasury and USDC addresses, and the addresses a post may show |
+| `config/obligations.json` | Each service, its tier, its monthly USD (as text) and when it is due. `dueDay` values are assumptions until an invoice says otherwise |
+| `config/x-guard.json` | The X guard's phase, caps and estimated cost per call kind |
+| `config/bot-account.json` | The proposed caps for the bot's Hunt account |
+
+The second node is `http://blockula-demo-v2.fly.dev:7070`, the address [deploy/README.md](../../deploy/README.md) gives for the chain's second validator. If it doesn't answer, every draft with a chain claim fails: that is the intended result, not an error. Put another independent node in `nodes` to change it.
+
+## The X API guard
+
+Every X API call, in any future phase, goes through `XGuard.authorize(kind)` first. It answers yes or no and counts a yes before returning it. It never reads the key and can't send anything.
+
+- Caps: 3 posts a day, 240 minutes between posts, 20 calls a day, 300 calls a month, 5.00 USD of estimated spend a month.
+- `costPerCallUsd` holds conservative placeholders. Confirm them against X's pay-as-you-go pricing before any phase above 0.
+- It fails closed on: a missing or invalid config, a missing or corrupt counter file, a clock that went backwards, a call kind with no cost, a counter file that can't be written, and any cap reached.
+- Counters are one JSON file, written through a temporary file and a rename. `initCounters` makes it once, by hand, and refuses to replace it.
+- Two locks keep it shut: `"phase": 0` in the config refuses every call with `shadow`, and `CODE_PHASE_CEILING = 0` in the code refuses a config that asks for more.
+
+## The bot's Hunt account
+
+`npm run bot-account -w @blockula/autonomy` prints what `--write` would do and makes nothing. `--write` generates an ML-DSA-65 key offline with `@blockula/sdk`, writes the seed to `~/.blockula-autonomy/bot-hunt-account.json` (mode 0600, folder 0700, never replacing a file) and prints only the `boo1…` address. It never contacts a node. The caps and the funding rules are in [docs/AUTONOMY.md](../../docs/AUTONOMY.md#the-bots-hunt-account).
+
+## Tests
+
+`npm test` runs offline: the network is replaced by in-memory endpoints and nodes (`test/fake.ts`), and files go to temporary folders. They cover the design's worked examples (21 and 500 USDC), every mode boundary, the 72-hour wait, a good and a bad post for every linter rule, every fact-check failure, every cap and fail-closed path of the X guard, audit-log tampering, and a whole shadow run.
