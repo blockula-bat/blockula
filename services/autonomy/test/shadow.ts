@@ -109,6 +109,28 @@ test("nodes that disagree, or a second node that is unset, fail the chain drafts
   }
 });
 
+test("a node that holds only part of the pulse week: the report says which node, and why", async () => {
+  // The drafting node holds two days: the pulse draft counts the past day, and the report says why.
+  const pruned = world({ chain: [{ windows: { "7d": false, "1d": true }, historyFrom: 1_397_297 }, {}] });
+  try {
+    const r = await runShadow(pruned.deps);
+    const pulse = r.drafts.find((d) => d.id === "pulse")!;
+    assert.ok(pulse.passes && /in the past day/.test(pulse.text));
+    assert.match(readFileSync(join(pruned.out, "report.md"), "utf8"), /Facts that couldn't be read:\n\n- node-a's 7d pulse window is incomplete \(history_from 1397297\): its count isn't used, and the pulse draft counts the past day/);
+  } finally {
+    pruned.done();
+  }
+  // The drafting node holds the week and the other doesn't: the week's draft fails, naming the other.
+  const synced = world({ chain: [{}, { windows: { "7d": false, "1d": true }, historyFrom: 1_034_000 }] });
+  try {
+    const r = await runShadow(synced.deps);
+    assert.deepEqual(r.drafts.map((d) => [d.id, d.passes]), [["validators", true], ["release", true], ["pulse", false], ["hunts", true]]);
+    assert.match(readFileSync(join(synced.out, "report.md"), "utf8"), /- Fact check: the 7d window is incomplete on node-b \(history_from 1034000\)/);
+  } finally {
+    synced.done();
+  }
+});
+
 test("state carries over: a donation doesn't lift the mode for 72 hours, and the log goes on from its head", async () => {
   const w = world();
   try {

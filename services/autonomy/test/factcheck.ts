@@ -92,6 +92,63 @@ test("a node on another chain, with another genesis, or that fails, kills every 
   }
 });
 
+test("a week's pulse count passes only when both nodes hold the whole week, whatever the counts say", async () => {
+  // As on blockula-demo-2: one node pruned to two days, the other fast-synced five days back.
+  const pruned: FakeChain = { windows: { "7d": false, "1d": true }, historyFrom: 1_397_297 };
+  const synced: FakeChain = { windows: { "7d": false, "1d": true }, historyFrom: 1_034_000 };
+  const cases: [FakeChain, FakeChain, string[]][] = [
+    // Counts over different spans that differ.
+    [{ ...pruned, active7d: 310 }, { ...synced, active7d: 795 }, ["the 7d window is incomplete on node-a (history_from 1397297) and node-b (history_from 1034000)"]],
+    // Counts over different spans that happen to match: still not a week's count.
+    [pruned, synced, ["the 7d window is incomplete on node-a (history_from 1397297) and node-b (history_from 1034000)"]],
+    // One node short is enough, and the failure names it.
+    [{}, synced, ["the 7d window is incomplete on node-b (history_from 1034000)"]],
+    // No windows listed, or no 7d window among them: not whole either.
+    [{ windows: null }, {}, ["the 7d window is incomplete on node-a (not listed in its pulse)"]],
+    [{}, { windows: { "1d": true } }, ["the 7d window is incomplete on node-b (not listed in its pulse)"]],
+    // Both whole and agreeing: it passes.
+    [{}, {}, []],
+  ];
+  for (const [a, b, failures] of cases) {
+    // The draft is built from a node that holds the whole week.
+    const s = await setup(a, b, {});
+    try {
+      const d = s.draft("pulse");
+      assert.match(d.text, /in the past week/);
+      const r = await s.checker().check(d);
+      assert.deepEqual(r.failures, failures, JSON.stringify([a, b]));
+      assert.equal(r.ok, failures.length === 0);
+      assert.deepEqual(r.claims[0].got, [a.active7d ?? 313, b.active7d ?? 313]);
+    } finally {
+      s.repo.done();
+    }
+  }
+});
+
+test("the day's pulse count stands in, and passes when both nodes hold the whole day and agree on it", async () => {
+  const pruned: FakeChain = { windows: { "7d": false, "1d": true }, historyFrom: 1_397_297, active7d: 310 };
+  const synced: FakeChain = { windows: { "7d": false, "1d": true }, historyFrom: 1_034_000, active7d: 795 };
+  const s = await setup(pruned, synced, pruned);
+  try {
+    const d = s.draft("pulse");
+    assert.match(d.text, /^40 accounts were active on Blockula in the past day/);
+    const r = await s.checker().check(d);
+    assert.deepEqual(r.failures, []);
+    assert.deepEqual(r.claims[0], { claim: "active-accounts", expected: 40, got: [40, 40], ok: true });
+    // The day's count fails like the week's: when the nodes disagree, or one holds less than a day.
+    for (const [b, why] of [[{ ...synced, active1d: 41 }, "the two nodes disagree on active-accounts (40 and 41)"], [{ windows: { "7d": false, "1d": false }, historyFrom: 1_483_000 }, "the 1d window is incomplete on node-b (history_from 1483000)"]] as [FakeChain, string][]) {
+      const bad = await setup(pruned, b, pruned);
+      try {
+        assert.deepEqual((await bad.checker().check(bad.draft("pulse"))).failures, [why]);
+      } finally {
+        bad.repo.done();
+      }
+    }
+  } finally {
+    s.repo.done();
+  }
+});
+
 test("an unsourced digit kills the draft", async () => {
   const s = await setup();
   try {
