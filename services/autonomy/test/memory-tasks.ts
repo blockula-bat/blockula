@@ -36,7 +36,7 @@ test("The Moon and The Bat store evolving skills, lessons, and journal entries w
       id: "second-node-bots",
       sourceRef: "pr:277",
       objectives: ["U1", "A1"],
-      lesson: "Two nodes can report different pulse.active_7d when one lacks bot exclusion config.",
+      lesson: "Two nodes can report different pulse.active_7d because each keeps different history (a pruning node about two days, a fast-synced node from its snapshot): each counts the 7-day window only over what it holds and marks it complete: false.",
       appliesWhen: "Validating pulse drafts across independent nodes.",
     });
     assert.equal(lesson.id, "second-node-bots");
