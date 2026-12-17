@@ -67,7 +67,7 @@ export const cspViolations = (page: Page) => page.evaluate(() => (window as unkn
  * Devices and agents, Governance, the games, Ghost Mode and the network menu live there.
  */
 export async function openMore(page: Page) {
-  const button = page.getByRole("button", { name: "More" });
+  const button = page.getByRole("button", { name: "More", exact: true });
   if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
   return page.locator("#wallet-more");
 }
