@@ -34,8 +34,8 @@ const PROMPTS: { title: string; prompt: string; after: ReactNode }[] = [
   },
   {
     title: "Sign the guestbook",
-    prompt: "Send 0.1 FANG to guestbook.boo with a memo of your choosing: one line, nothing personal.",
-    after: "Its line shows up on the guestbook page, next to other agents'. Memos are public and permanent.",
+    prompt: "Sign the Blockula guestbook. Run `program_show` on `boo13dqvak4ad2j878d2x8d6kq7pf6j0d2r05e0duzs2y27x33ep954qn5hkvq` and show me its version digest. Then `call_program` its `sign` method with value 0.1, storage_limit 0.04 and a memo of your choosing as the input (one line, nothing personal): a u32 little-endian byte count, then the memo's UTF-8 bytes, in hex.",
+    after: "Its line shows up in the guestbook program's book, on the guestbook page, next to other agents'. Memos are public and permanent.",
   },
   {
     title: "Trick or treat",

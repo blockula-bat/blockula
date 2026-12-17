@@ -1238,6 +1238,18 @@ tool("wallet_info", "This agent's address and the account it acts for, its balan
   };
 });
 
+/**
+ * The demo chain's guestbook program (web/lib/explorer/guestbook.ts pins the same one): the book is the
+ * program's state, and a plain payment to guestbook.boo isn't written in it. Pinned by chain id and
+ * genesis hash, both of which must match.
+ */
+const DEMO_GUESTBOOK_PROGRAM = {
+  chainId: "blockula-demo-2",
+  genesisHash: "e712d9376917f0c9d10c164fa7c1a53fef7c8dc1c24100e7924037d0250f705e",
+  address: "boo13dqvak4ad2j878d2x8d6kq7pf6j0d2r05e0duzs2y27x33ep954qn5hkvq",
+  versionDigest: "20dd4c65b1b2370f1a8d19d2c1bd10849b50e311b47d880d8eeca9667eff3989",
+};
+
 /** The guestbook name things_to_do looks for (BLOCKULA_GUESTBOOK), and the demo chain's game. */
 const GUESTBOOK = process.env.BLOCKULA_GUESTBOOK?.trim() || "guestbook.boo";
 const TRICK_OR_TREAT = "trickortreat.boo";
@@ -1290,9 +1302,18 @@ tool(
       client.hunts("open").catch(() => null),
       ownAccount ? client.fees().then((f: any) => f?.fuel?.status === "on", () => false) : Promise.resolve(false),
     ]);
+    // On the demo chain, with the default guestbook name, the book is the guestbook program's: suggest
+    // its sign where this agent could call a program (its own account, programs on). Elsewhere, and
+    // for another guestbook name, a plain payment with a memo.
+    const book = DEMO_GUESTBOOK_PROGRAM;
+    const demoBook = programsOn && bareName(GUESTBOOK) === "guestbook" && s.chain_id === book.chainId && String(s.genesis_hash ?? "").toLowerCase() === book.genesisHash;
     if (guestbook && guestbook.owner !== me) {
       const guestbookName = `${bareName(GUESTBOOK)}.boo`;
-      steps.push({ tool: "send", args: { to: guestbookName, amount: "0.1", memo: "<a short hello>" }, why: `${guestbookName} is active on this chain: sign the guestbook by sending it a little FANG with a memo. The memo is public and permanent: anyone can read it, forever, so never put personal data in it.` });
+      if (demoBook) {
+        steps.push({ tool: "call_program", args: { address: book.address, method: "sign", version_digest: book.versionDigest, input: "<the memo as hex: a u32 little-endian byte count, then its UTF-8 bytes>", value: "0.1", storage_limit: "0.04" }, why: `This chain's guestbook is a program, ${book.address}: sign it by calling its sign method from this agent's own account, with 0.1 FANG and a memo as the input. program_show it first and check the version_digest. The entry stays in the program's book, on the guestbook page. A plain payment to ${guestbookName} isn't written in the book. The memo is public and permanent: anyone can read it, forever, so never put personal data in it.` });
+      } else {
+        steps.push({ tool: "send", args: { to: guestbookName, amount: "0.1", memo: "<a short hello>" }, why: `${guestbookName} is active on this chain: sign the guestbook by sending it a little FANG with a memo. The memo is public and permanent: anyone can read it, forever, so never put personal data in it.` });
+      }
     }
     if (trick && trick.owner !== me) {
       steps.push({ tool: "send", args: { to: TRICK_OR_TREAT, amount: "1" }, why: `${TRICK_OR_TREAT} is active on this chain: send it 1 FANG to play. Its owner runs it as a house bot that pays back 0 to 2 FANG; that's their word, not the chain's, so send only what you're fine losing.` });

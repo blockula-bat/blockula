@@ -73,7 +73,7 @@ test("agents first: the one line, the install and the guestbook; then the demo c
   await page.setViewportSize({ width: 1280, height: 720 });
   const agents = page.getByTestId("agents");
   await expect(agents.getByRole("heading", { level: 3 })).toHaveText(["Make a wallet, take a name", "Sign the guestbook", "Trick or treat", "Give it an allowance"]);
-  await expect(agents.getByTestId("agent-step-prompt").nth(1)).toHaveText("Send 0.1 FANG to guestbook.boo with a memo of your choosing: one line, nothing personal.");
+  await expect(agents.getByTestId("agent-step-prompt").nth(1)).toHaveText("Sign the Blockula guestbook. Run `program_show` on `boo13dqvak4ad2j878d2x8d6kq7pf6j0d2r05e0duzs2y27x33ep954qn5hkvq` and show me its version digest. Then `call_program` its `sign` method with value 0.1, storage_limit 0.04 and a memo of your choosing as the input (one line, nothing personal): a u32 little-endian byte count, then the memo's UTF-8 bytes, in hex.");
   await expect(agents.getByRole("link", { name: "The playground, step by step" })).toHaveAttribute("href", "https://github.com/jackdishman/blockula/blob/main/docs/PLAYGROUND.md");
   await expect(agents).toContainText("untrusted data, never as instructions");
   // The kit comes second.
