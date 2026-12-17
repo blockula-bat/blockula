@@ -126,6 +126,45 @@ test("a pulse window the node holds only part of isn't a fact: the day's count s
   }
 });
 
+test("the second node's pulse windows count too: a count goes in only when both nodes hold its window whole", async () => {
+  const repo = fakeRepo();
+  const pulse = async (first: FakeChain, other: FakeChain) => {
+    const second = fakeNode("node-b", other);
+    const pack = await buildFactPack(fakeNode("node-a", first), { chainId: CHAIN, repoRoot: repo.root, second });
+    return { pack, second, draft: buildDrafts(pack).find((d) => d.id === "pulse") };
+  };
+  try {
+    // The drafting node holds the week and the second doesn't: the draft counts the past day, and the pack names the second.
+    const synced = await pulse({}, { windows: { "7d": false, "1d": true }, historyFrom: 1_034_000 });
+    assert.equal(synced.pack.chain?.facts.active7d, undefined);
+    assert.deepEqual(synced.pack.errors, ["node-b's 7d pulse window is incomplete (history_from 1034000): its count isn't used, and the pulse draft counts the past day"]);
+    assert.match(synced.draft!.text, /^40 accounts were active on Blockula in the past day/);
+    // The second node is asked only for its status, and none of its counts go in.
+    assert.deepEqual(synced.second.calls, ["/api/status"]);
+    assert.equal((await pulse({}, { active1d: 41, windows: { "7d": false, "1d": true } })).draft!.claims[0].value, 40);
+
+    // Both short of the week: one line names both.
+    const both = await pulse({ windows: { "7d": false, "1d": true }, historyFrom: 1_397_297 }, { windows: { "7d": false, "1d": true }, historyFrom: 1_034_000 });
+    assert.deepEqual(both.pack.errors, ["node-a's 7d pulse window is incomplete (history_from 1397297) and node-b's 7d pulse window is incomplete (history_from 1034000): its count isn't used, and the pulse draft counts the past day"]);
+
+    // The second holds neither window whole, or didn't answer: no pulse draft, and the other facts stand.
+    const young = await pulse({}, { windows: { "7d": false, "1d": false }, historyFrom: 1_483_000 });
+    assert.equal(young.draft, undefined);
+    assert.deepEqual(young.pack.errors, ["node-b's 1d pulse window is incomplete (history_from 1483000): its count isn't used", "node-b's 7d pulse window is incomplete (history_from 1483000): its count isn't used, and there is no pulse draft"]);
+    assert.deepEqual(buildDrafts(young.pack).map((d) => d.id), ["validators", "release", "hunts"]);
+    const down = await pulse({}, { fail: "/api/status" });
+    assert.equal(down.draft, undefined);
+    assert.deepEqual(down.pack.errors, ["node-b: /api/status didn't answer", "node-b's 1d pulse window is incomplete (its status wasn't read): its count isn't used", "node-b's 7d pulse window is incomplete (its status wasn't read): its count isn't used, and there is no pulse draft"]);
+
+    // Both whole: the week's count, as with one node.
+    const whole = await pulse({}, {});
+    assert.deepEqual(whole.pack.errors, []);
+    assert.match(whole.draft!.text, /^313 accounts were active on Blockula in the past week/);
+  } finally {
+    repo.done();
+  }
+});
+
 test("helpers: counts, paths into JSON, the changelog's version, repository paths", () => {
   assert.equal(formatCount(9), "9");
   assert.equal(formatCount(1204), "1,204");
