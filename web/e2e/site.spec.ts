@@ -162,7 +162,7 @@ test("the site serves /x, how to link an X account", async ({ page }) => {
   await page.goto("/x");
   await expect(page.getByRole("heading", { name: "Link your X account", level: 1 })).toBeVisible();
   await expect(page.getByTestId("site-x-page")).toBeVisible();
-  await expect(page.getByTestId("site-x-demo-wallet")).toHaveAttribute("href", `${WALLET_URL}x/`);
+  await expect(page.getByTestId("site-x-demo-wallet")).toHaveAttribute("href", `${DEMO_NODE}/wallet/x/`);
   await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Explore chains" })).toHaveAttribute("href", "/chains");
   await expect(page.getByTestId("site-x-link")).toHaveAttribute("href", "/x");
   expect(await page.locator("main").innerText()).not.toMatch(BANNED);
