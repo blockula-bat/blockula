@@ -11,9 +11,9 @@
 use crate::chain::{Genesis, DEFAULT_TOKEN};
 use serde_json::{json, Value};
 
-/// The palette of the explorer and the wallet: ink and paper.
-const INK: [u8; 3] = [0x17, 0x12, 0x0f];
-const PAPER: [u8; 3] = [0xec, 0xe3, 0xcd];
+/// The dark redesign's palette: the tile (#0C0A09) and the cream bat (#F1E1C3).
+const INK: [u8; 3] = [0x0c, 0x0a, 0x09];
+const PAPER: [u8; 3] = [0xf1, 0xe1, 0xc3];
 
 /// The chain's name for people: its `--name`, else its id.
 pub fn chain_name(g: &Genesis) -> String {
@@ -27,7 +27,7 @@ fn html_escape(s: &str) -> String {
 /// The card image links to every explorer show when shared: the project site's, because a crawler
 /// needs a public https URL and a node doesn't know its own (web/lib/share.ts has the same one).
 const SHARE_IMAGE: &str = "https://blockula.app/share/blockula.png";
-const SHARE_IMAGE_ALT: &str = "The Blockula bat, black with red wings, beside the name Blockula.";
+const SHARE_IMAGE_ALT: &str = "Count Blockula, the Blockula bat with red wings, beside the words: A post-quantum blockchain built for agents.";
 
 /// The Open Graph tags and X card (`summary_large_image`) for a page titled `title` (already
 /// escaped). No `og:url`: the explorer can't know the public address it is served from, and
@@ -46,7 +46,7 @@ pub fn explorer_page(template: &str, g: &Genesis) -> String {
     let name = html_escape(&chain_name(g));
     let share = share_tags(&format!("{name} Explorer"), &format!("Blocks, transactions, accounts and .boo names on {name}, a post-quantum blockchain made with Blockula."));
     let head = format!(
-        "<title>{name} Explorer</title>\n{share}\n<link rel=\"manifest\" href=\"/manifest.webmanifest\" />\n<link rel=\"apple-touch-icon\" href=\"/icon-180.png\" />\n<meta name=\"apple-mobile-web-app-title\" content=\"{name}\" />\n<meta name=\"apple-mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"theme-color\" content=\"#17120f\" />"
+        "<title>{name} Explorer</title>\n{share}\n<link rel=\"manifest\" href=\"/manifest.webmanifest\" />\n<link rel=\"apple-touch-icon\" href=\"/icon-180.png\" />\n<meta name=\"apple-mobile-web-app-title\" content=\"{name}\" />\n<meta name=\"apple-mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"theme-color\" content=\"#0c0a09\" />"
     );
     template.replacen("<title>Blockula Explorer</title>", &head, 1)
 }
@@ -62,8 +62,8 @@ pub fn manifest(g: &Genesis) -> Value {
         "start_url": "/",
         "scope": "/",
         "display": "standalone",
-        "background_color": "#ece3cd",
-        "theme_color": "#17120f",
+        "background_color": "#0c0a09",
+        "theme_color": "#0c0a09",
         "icons": [
             { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
             { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
