@@ -15,7 +15,7 @@
   "license": "MIT",
   "dependencies": {
     "@blockula/blackjack": "0.1.0",
-    "@blockula/sdk": "1.0.17",
+    "@blockula/sdk": "1.0.18",
     "@noble/hashes": "2.5.0"
   },
   "devDependencies": {
