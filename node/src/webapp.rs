@@ -279,3 +279,52 @@ mod tests {
         assert_eq!(crc32(&[b"IEND"]), 0xAE42_6082, "the IEND chunk's well-known CRC");
     }
 }
+
+/// `WEBAUTHN_RELATED_ORIGINS`: the origins allowed to use this node's host as their passkey rpId
+/// (WebAuthn Related Origin Requests), comma-separated https origins such as
+/// `https://wallet.blockula.app`. Served at `/.well-known/webauthn`. Unset or empty: no route.
+pub fn related_origins(setting: Option<&str>) -> Option<Vec<String>> {
+    let origins: Vec<String> = setting?
+        .split(',')
+        .map(str::trim)
+        .filter(|o| !o.is_empty())
+        .filter(|o| is_https_origin(o))
+        .map(str::to_string)
+        .collect();
+    (!origins.is_empty()).then_some(origins)
+}
+
+/// `https://` followed by a host name (letters, digits, `.`, `-`), and nothing else.
+fn is_https_origin(o: &str) -> bool {
+    match o.strip_prefix("https://") {
+        Some(host) => {
+            !host.is_empty()
+                && host.len() <= 253
+                && host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+                && host.split('.').all(|l| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-'))
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod related_origins_tests {
+    use super::related_origins;
+
+    #[test]
+    fn related_origins_are_https_origins_or_nothing() {
+        assert_eq!(related_origins(None), None);
+        assert_eq!(related_origins(Some("")), None);
+        assert_eq!(related_origins(Some(" , ")), None);
+        assert_eq!(related_origins(Some("https://wallet.blockula.app")), Some(vec!["https://wallet.blockula.app".into()]));
+        assert_eq!(
+            related_origins(Some(" https://a.example , https://b.example")),
+            Some(vec!["https://a.example".into(), "https://b.example".into()])
+        );
+        // Anything but a bare https origin is dropped.
+        assert_eq!(related_origins(Some("http://wallet.blockula.app")), None);
+        assert_eq!(related_origins(Some("https://wallet.blockula.app/path")), None);
+        assert_eq!(related_origins(Some("https://Wallet.blockula.app")), None);
+        assert_eq!(related_origins(Some("https://")), None);
+    }
+}
