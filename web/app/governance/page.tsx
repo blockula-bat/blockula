@@ -20,7 +20,7 @@ import { REPO } from "@/components/Landing";
 
 const AUTONOMY_DOC = `${REPO}/blob/main/docs/AUTONOMY.md`;
 const COMPUTE_HANDOFF_PROMPT =
-  "Help contribute to Blockula (github.com/jackdishman/blockula). Read docs/AUTONOMY.md, check open moon-approved tasks or open Hunts, and pick one unclaimed task outside human-only charter, workflow, deploy, dependency, and consensus paths. Fork the repo, implement the spec cleanly with offline tests, run its verification commands, confirm validator RAM/disk/cost stay inside A1 to A5 limits, and open a PR naming the task id for The Moon's alignment review and human maintainer merge. Never ask for secrets or move funds; FANG has no value.";
+  "Help contribute to Blockula (github.com/jackdishman/blockula). Read docs/AUTONOMY.md, check open moon-approved tasks or open Hunts, and pick one unclaimed task outside human-only charter, workflow, deploy, dependency, and consensus paths. Fork the repo, implement the spec cleanly with offline tests, run its verification commands, confirm validator RAM/disk/cost stay inside A1 to A5 limits, and open a PR naming the task id for The Moon's alignment review and human maintainer merge. Never ask for secrets or move funds; FANG is a thank-you token.";
 
 export default function GovernancePage() {
   return (
