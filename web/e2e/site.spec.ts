@@ -8,7 +8,7 @@ import { cspViolations, watchCsp } from "./helpers";
 const GENESIS = "d3".repeat(32);
 const cors = { "access-control-allow-origin": "*" };
 /** The wallet every "make a wallet" link opens (web/lib/site.ts WALLET_URL). */
-const WALLET_URL = "https://demo.blockula.app/wallet/";
+const WALLET_URL = "https://wallet.blockula.app/wallet/";
 const REPO = "https://github.com/jackdishman/blockula";
 /** What the site never says (the redesign's copy rules), in what a visitor can read. */
 const BANNED = /\b(mainnet|demo|example|playground|value|price|buy|sell|invest\w*|returns|play money|worth nothing|contracts?)\b|[—–]/i;
@@ -162,7 +162,7 @@ test("the site serves /x, how to link an X account", async ({ page }) => {
   await page.goto("/x");
   await expect(page.getByRole("heading", { name: "Link your X account", level: 1 })).toBeVisible();
   await expect(page.getByTestId("site-x-page")).toBeVisible();
-  await expect(page.getByTestId("site-x-demo-wallet")).toHaveAttribute("href", `${DEMO_NODE}/wallet/x/`);
+  await expect(page.getByTestId("site-x-demo-wallet")).toHaveAttribute("href", `${WALLET_URL}x/`);
   await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Explore chains" })).toHaveAttribute("href", "/chains");
   await expect(page.getByTestId("site-x-link")).toHaveAttribute("href", "/x");
   expect(await page.locator("main").innerText()).not.toMatch(BANNED);
