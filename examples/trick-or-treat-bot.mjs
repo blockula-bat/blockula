@@ -35,7 +35,22 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomBytes, randomInt } from "node:crypto";
 import { ApiError, Client, TxFailedError, TxPendingError, Wallet, formatFang, parseFang, txId, watchPayments } from "@blockula/sdk";
 
-const { flags } = parseArgs(process.argv.slice(2));
+const usage = "usage: node examples/trick-or-treat-bot.mjs [--name trickortreat] [--rpc URL] [--network local|demo|testnet] [--key FILE] [--faucet] [--stake 1] [--max-plays-per-day 10] [--floor 10] [--state FILE] [--from HEIGHT]";
+const argv = process.argv.slice(2);
+// --help and -h print the usage and stop, before any key file is made or any node is asked.
+if (argv.includes("--help") || argv.includes("-h")) {
+  console.log(usage);
+  process.exit(0);
+}
+const { positional, flags } = parseArgs(argv);
+// An unknown flag, a flag without its value, or a stray argument is a usage error, not ignored:
+// it stops here, before any key file is made or any node is asked.
+const VALUE_FLAGS = ["name", "rpc", "network", "key", "stake", "max-plays-per-day", "floor", "state", "from"];
+const unknown = Object.keys(flags).filter((f) => f !== "faucet" && !VALUE_FLAGS.includes(f));
+if (positional.length || unknown.length || VALUE_FLAGS.some((f) => f in flags && (flags[f] === undefined || flags[f].startsWith("--")))) {
+  console.error(usage);
+  process.exit(2);
+}
 const name = (flags.name ?? "trickortreat").replace(/\.boo$/, "");
 const nameFull = `${name}.boo`;
 const rpc = flags.rpc ?? process.env.BLOCKULA_RPC;
