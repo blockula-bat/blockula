@@ -184,7 +184,9 @@ pub fn parse_fang(s: &str) -> Result<u64> {
         bail!("invalid FANG amount: {s}");
     }
     let frac = format!("{frac:0<9}");
-    Ok(whole.parse::<u64>()?.checked_mul(DROPS_PER_FANG).ok_or_else(|| anyhow!("amount too large"))? + frac.parse::<u64>()?)
+    let too_large = || anyhow!("amount too large");
+    let drops = whole.parse::<u64>()?.checked_mul(DROPS_PER_FANG).ok_or_else(too_large)?;
+    drops.checked_add(frac.parse::<u64>()?).ok_or_else(too_large)
 }
 
 /// A key file: a bare 32-byte hex seed (validator.key), or JSON with a `seed` field (the output of
@@ -1336,6 +1338,24 @@ pub(crate) mod tests {
             if s.chars().any(|c| !(c.is_ascii_digit() || c == '.' || c.is_ascii_whitespace())) {
                 proptest::prop_assert!(parse_fang(&s).is_err(), "{:?}", s);
             }
+        }
+    }
+
+    #[test]
+    fn parse_fang_refuses_amounts_past_u64_drops_without_panicking() {
+        // The whole part fits in a u64, but whole * DROPS_PER_FANG + frac doesn't: this used to
+        // overflow the final `+` and panic instead of returning an error.
+        for big in ["18446744073.709551616", "18446744073.8", "18446744073.999999999", " 18446744073.709551616 "] {
+            let r = std::panic::catch_unwind(|| parse_fang(big));
+            let r = r.unwrap_or_else(|_| panic!("{big:?} panicked"));
+            let err = r.expect_err(&format!("{big:?} should be refused")).to_string();
+            assert!(err.contains("amount too large"), "{big:?}: {err}");
+        }
+        // The largest amount that fits still parses.
+        assert_eq!(parse_fang("18446744073.709551615").unwrap(), u64::MAX);
+        // A whole part that doesn't fit in a u64 at all is still refused.
+        for big in ["18446744074", "18446744074.0", "99999999999999999999999"] {
+            assert!(parse_fang(big).is_err(), "{big:?}");
         }
     }
 }
