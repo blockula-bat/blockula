@@ -61,7 +61,7 @@ Excluded on purpose:
 
 ## Pinned versions and audit status
 
-All checked on 2026-10-14. Each pinned version is the newest release.
+All checked on 2026-10-14. Since then newer releases have come out: `ml-dsa` 0.1.3 (2026-12-09). The pins are the versions this repo builds and tests with, not necessarily the newest releases.
 
 | Dependency | Pin | Audit status and advisories |
 |---|---|---|
