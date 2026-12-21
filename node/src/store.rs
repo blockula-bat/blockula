@@ -395,13 +395,13 @@ impl Store {
         })
     }
 
-    /// Every record, in canonical order (one read transaction, held while iterating).
+    /// Every record, in canonical order (one read transaction, which the owned range keeps alive
+    /// while iterating).
     pub fn records(&self) -> Result<impl Iterator<Item = Result<Record>> + use<>> {
         let tx = self.db.begin_read().map_err(storage)?;
         let table = tx.open_table(RECORDS).map_err(storage)?;
-        let range = table.range::<&[u8]>(..).map_err(storage)?;
-        Ok(range.map(move |r| {
-            let _held = (&tx, &table);
+        let range = table.range_owned(..).map_err(storage)?;
+        Ok(range.map(|r| {
             let (k, v) = r.map_err(storage)?;
             let k = k.value();
             let (&namespace, key) = k.split_first().ok_or_else(|| anyhow!("empty record key in the state database"))?;

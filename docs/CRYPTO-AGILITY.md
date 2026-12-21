@@ -334,7 +334,7 @@ Total: about 10–11 engineer-weeks, plus review and governance time. Phase 1 is
 2. Resolved (6.2, 3.5): 64 KiB/tx, 2 MiB/block of tx bytes (range 64 KiB–4 MiB); fees already scale by byte, no surcharge. Tagged key actions carry raw bytes, so recovery txs are 8–23 KB (about 91k–237k drops at the floor). The 12 KiB multisig action cap is not on a Recovery path, since multisig accounts hold no Recovery keys.
 3. Validator key rotation: out of scope here, but does the handoff mechanism need a rotation action before any change to the validator scheme? 5.3 step 5 depends on the answer.
 4. Stranded accounts, and the fallback: 0x01 can't be disabled for Owners until a second Owner-capable algorithm exists (4.3), and none is chosen. Which one (or SLH-DSA made Owner-capable by an emergency upgrade)? And what, if anything, do accounts with neither that key nor a Recovery key get once 0x01 is disabled?
-5. Library choice and validation status for SLH-DSA in Rust (the node pins `ml-dsa = 0.1.2`), and whether it exposes `slh_keygen_internal` for 5.4.
+5. Library choice and validation status for SLH-DSA in Rust (the node pins `ml-dsa = 0.1.3`), and whether it exposes `slh_keygen_internal` for 5.4.
 6. Python SDK: does it get SLH-DSA and key actions at all, given its minimal scope today?
 7. SHAKE vs SHA-2 parameter sets for SLH-DSA, and 128s vs 192s for a category-3 match with ML-DSA-65.
 8. `recovery_delay_blocks`: its default and bounds, and whether an account may set a longer delay than the chain's. (The draft makes it a chain parameter.)
