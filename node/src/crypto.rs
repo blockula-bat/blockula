@@ -7,6 +7,7 @@ use ml_dsa::{
     signature::{Keypair, Signer, Verifier},
     EncodedSignature, EncodedVerifyingKey, MlDsa65, Seed, Signature, SigningKey, VerifyingKey,
 };
+use zeroize::{Zeroize, Zeroizing};
 
 /// Mainnet (and dev chains) use `boo`; public testnets use `tboo` (DEC-7). The prefix is a
 /// genesis parameter.
@@ -138,41 +139,57 @@ pub fn encode_lower_hex(bytes: &[u8]) -> String {
     String::from_utf8(out).expect("hex digits are ASCII")
 }
 
+/// A signing key and the seed it was derived from. Both are wiped when it's dropped: the seed is
+/// held in [`Zeroizing`], and ml-dsa's `zeroize` feature wipes the signing key's own copy of the
+/// seed and its expanded secret. The seed is only ever lent out ([`Keys::with_seed`],
+/// [`Keys::seed_hex`]), never handed over as a plain copy that nothing wipes.
 pub struct Keys {
     signing: SigningKey<MlDsa65>,
-    seed: [u8; 32],
+    seed: Zeroizing<[u8; 32]>,
 }
 
 impl Keys {
-    pub fn from_seed(seed: [u8; 32]) -> Self {
-        let signing = SigningKey::<MlDsa65>::from_seed(&Seed::from(seed));
-        Self { signing, seed }
+    /// The key for `seed`. This function wipes its own copy of `seed` once the key holds it; the
+    /// caller's copies are the caller's to wipe.
+    pub fn from_seed(mut seed: [u8; 32]) -> Self {
+        let keys = Self::from_secret(Zeroizing::new(seed));
+        seed.zeroize();
+        keys
     }
 
     pub fn generate() -> Self {
-        let mut seed = [0u8; 32];
-        getrandom::fill(&mut seed).expect("os randomness");
-        Self::from_seed(seed)
+        let mut seed = Zeroizing::new([0u8; 32]);
+        getrandom::fill(seed.as_mut_slice()).expect("os randomness");
+        Self::from_secret(seed)
+    }
+
+    fn from_secret(seed: Zeroizing<[u8; 32]>) -> Self {
+        // ml-dsa takes the seed as its own array type: this one is wiped once the key is derived.
+        let mut ml_dsa_seed = Zeroizing::new(Seed::default());
+        ml_dsa_seed.copy_from_slice(seed.as_slice());
+        let signing = SigningKey::<MlDsa65>::from_seed(&ml_dsa_seed);
+        Self { signing, seed }
     }
 
     /// A second handle on the same key (re-derived from the seed).
     #[cfg(test)]
     pub fn clone_keys(&self) -> Self {
-        Self::from_seed(self.seed)
+        Self::from_seed(*self.seed)
     }
 
-    pub fn seed(&self) -> [u8; 32] {
-        self.seed
-    }
-
-    /// Runs `f` on the seed where it lies, for deriving another key from it (Ghost Mode's): no
-    /// copy of the seed is made, as bytes or as hex, so there's none to wipe afterwards.
+    /// Runs `f` on the seed where it lies: for deriving another key from it (Ghost Mode's) or
+    /// signing with the consensus key the same seed makes (a validator's proof of possession, its
+    /// handoff signatures). No copy of the seed is made, as bytes or as hex, so there's none to
+    /// wipe afterwards; `f` should borrow it too.
     pub(crate) fn with_seed<R>(&self, f: impl FnOnce(&[u8; 32]) -> R) -> R {
         f(&self.seed)
     }
 
-    pub fn seed_hex(&self) -> String {
-        hex::encode(self.seed)
+    /// The seed as lowercase hex, for writing a key file. The string is wiped when it's dropped:
+    /// borrow it (`&*`, `as_str`) rather than copying it into a plain `String`.
+    pub fn seed_hex(&self) -> Zeroizing<String> {
+        // Written into a buffer of the final size, so no reallocation leaves a partial copy behind.
+        Zeroizing::new(encode_lower_hex(self.seed.as_slice()))
     }
 
     pub fn public_key(&self) -> Vec<u8> {
@@ -265,6 +282,25 @@ mod tests {
         assert_eq!(v.address(), "boo15le8r6nlt2mpl4k9df9zd5ragyw35m9hm5spjr6td8h93kdkps7qaltngu");
         assert_eq!(v.address_with(TESTNET_HRP), "tboo15le8r6nlt2mpl4k9df9zd5ragyw35m9hm5spjr6td8h93kdkps7qscv9f0");
         assert_eq!(network_of(TESTNET_HRP), "testnet");
+    }
+
+    #[test]
+    fn the_seed_is_lent_and_wiped() {
+        // Everything that holds the seed wipes it on drop: our copy, and (ml-dsa's `zeroize`
+        // feature, node/Cargo.toml) the signing key's own copy and expanded secret.
+        fn wipes_on_drop<T: zeroize::ZeroizeOnDrop>() {}
+        wipes_on_drop::<Zeroizing<[u8; 32]>>();
+        wipes_on_drop::<Zeroizing<String>>();
+        wipes_on_drop::<SigningKey<MlDsa65>>();
+        // The seed is lent where it lies, and its hex is the same bytes.
+        let k = Keys::from_seed([7u8; 32]);
+        assert_eq!(k.with_seed(|seed| *seed), [7u8; 32]);
+        assert_eq!(k.seed_hex().as_str(), hex::encode([7u8; 32]));
+        // The derivation is unchanged: the same key as before for the same seed (sdk-ts/test/e2e.ts).
+        assert_eq!(Keys::from_seed([4u8; 32]).address(), "boo15le8r6nlt2mpl4k9df9zd5ragyw35m9hm5spjr6td8h93kdkps7qaltngu");
+        let fresh = Keys::generate();
+        assert_eq!(fresh.with_seed(|seed| Keys::from_seed(*seed)).public_key(), fresh.public_key());
+        assert_ne!(fresh.with_seed(|seed| *seed), [0u8; 32], "generate fills the seed from the OS");
     }
 
     /// `is_lower_hex` as it was before it became a `fold` (it was `all`, which stops at the

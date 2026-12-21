@@ -644,10 +644,11 @@ pub fn verify_pop(chain_id: &str, owner: &str, consensus_key: &str, p2p_addr: &s
     Ok(())
 }
 
-/// Signs a proof of possession with a validator's consensus key (seed).
-pub fn make_pop(seed: [u8; 32], chain_id: &str, owner: &str, p2p_addr: &str, http_addr: &str) -> String {
+/// Signs a proof of possession with a validator's consensus key (seed). The seed is borrowed: a
+/// `crypto::Keys` lends its own with `Keys::with_seed`.
+pub fn make_pop(seed: &[u8; 32], chain_id: &str, owner: &str, p2p_addr: &str, http_addr: &str) -> String {
     use commonware_cryptography::Signer as _;
-    let key = crate::pq::PrivateKey::from_seed_bytes(seed);
+    let key = crate::pq::PrivateKey::from_seed_bytes(*seed);
     hex::encode(key.sign(POP_CONTEXT, &pop_message(chain_id, owner, p2p_addr, http_addr)).as_ref())
 }
 
@@ -2728,7 +2729,7 @@ impl Chain {
         genesis.operators = keys
             .iter()
             .zip(&genesis.validators)
-            .map(|(k, v)| Operator { owner: v.address.clone(), consensus_key: v.public_key.clone(), pop: make_pop(k.seed(), chain_id, &v.address, &v.p2p_addr, &v.http_addr), p2p_addr: v.p2p_addr.clone(), http_addr: v.http_addr.clone(), self_bond, commission_bps: 0, provider: None, asn: None, country: None, entity: None })
+            .map(|(k, v)| Operator { owner: v.address.clone(), consensus_key: v.public_key.clone(), pop: k.with_seed(|seed| make_pop(seed, chain_id, &v.address, &v.p2p_addr, &v.http_addr)), p2p_addr: v.p2p_addr.clone(), http_addr: v.http_addr.clone(), self_bond, commission_bps: 0, provider: None, asn: None, country: None, entity: None })
             .collect();
         genesis.check()?;
         let homes: Vec<PathBuf> = if validators == 1 { vec![home.to_path_buf()] } else { (0..validators).map(|i| home.join(format!("v{i}"))).collect() };
@@ -3494,10 +3495,10 @@ impl Chain {
     /// Signs handoffs for set changes this validator presided over (also retroactively), but only
     /// those its own state shows on both sides: never one it learned from a peer (F08).
     pub fn sign_handoffs(&mut self) -> usize {
-        let Some(seed) = self.keys.as_ref().map(|k| k.seed()) else { return 0 };
+        let Some(keys) = self.keys.as_ref() else { return 0 };
         let at = self.instance();
         let mut epochs = std::mem::take(&mut self.epochs);
-        let n = epochs.sign_missing(&at, seed, |e| self.executed_set(e)).len();
+        let n = keys.with_seed(|seed| epochs.sign_missing(&at, seed, |e| self.executed_set(e))).len();
         self.epochs = epochs;
         if n > 0 {
             self.save_epochs();
@@ -4808,7 +4809,7 @@ mod audit {
             p2p_addr: p2p.into(),
             http_addr: "1.2.3.4:1".into(),
             bond: 50 * DROPS_PER_FANG,
-            pop: make_pop(signer_seed, "audit", owner, p2p, "1.2.3.4:1"),
+            pop: make_pop(&signer_seed, "audit", owner, p2p, "1.2.3.4:1"),
         };
         // Attacker can't produce a PoP for the victim's key.
         let squat = reg(&attacker.address(), [4u8; 32], "6.6.6.6:1");
@@ -5838,7 +5839,7 @@ mod scaffold {
             operators: vec![Operator {
                 owner: owner.address(),
                 consensus_key: hex::encode(v.public_key()),
-                pop: make_pop(VALIDATOR, chain_id, &owner.address(), P2P, HTTP),
+                pop: make_pop(&VALIDATOR, chain_id, &owner.address(), P2P, HTTP),
                 p2p_addr: P2P.into(),
                 http_addr: HTTP.into(),
                 self_bond: 10_000 * FANG,

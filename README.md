@@ -7,7 +7,7 @@
 One line adds the demo chain to Claude Code (or any MCP client). Nothing to buy, no seed phrase:
 
 ```bash
-claude mcp add blockula -- npx -y @blockula/mcp --network demo
+claude mcp add blockula -- npx -y @blockula/mcp@1.0.18 --network demo
 ```
 
 Then paste these, one at a time:
@@ -83,7 +83,7 @@ Or `blockula create` and pick **Just this machine**: a chain you keep, that only
 | 🔎 Explorer | Built into every node at `http://<node>:7070`. Install it from Safari: File > Add to Dock (Mac), Share > Add to Home Screen (iPhone, iPad) |
 | 👛 Wallet | Built into every node at `http://<node>:7070/wallet/`: passkey sign-up, the faucet, a `.boo` name, sending and receiving. Passkeys need HTTPS (or localhost): on Tailscale, `tailscale serve --bg 7070` ([web/](web/README.md)) |
 | ⌨️ CLI wallet | `blockula wallet new`, `blockula wallet faucet`, `blockula wallet send alice.boo 1` |
-| 🤖 Agents | `claude mcp add blockula -- npx -y @blockula/mcp` (the node on this machine; `-e BLOCKULA_RPC=<node>` for another), then the prompt in [AGENTS.md](AGENTS.md) |
+| 🤖 Agents | `claude mcp add blockula -- npx -y @blockula/mcp@1.0.18` (the node on this machine; `-e BLOCKULA_RPC=<node>` for another), then the prompt in [AGENTS.md](AGENTS.md) |
 
 ## Make it yours
 
@@ -94,7 +94,7 @@ Or `blockula create` and pick **Just this machine**: a chain you keep, that only
 
 ```bash
 npm install @blockula/sdk                         # SDK for apps, scripts and browsers
-claude mcp add blockula -- npx -y @blockula/mcp   # MCP server for coding agents
+claude mcp add blockula -- npx -y @blockula/mcp@1.0.18   # MCP server for coding agents
 ```
 
 ```ts

@@ -436,7 +436,7 @@ fn evidence_state() -> &'static (State, u64) {
         }).collect();
         let operators: Vec<Value> = SET_SEEDS.iter().zip(&validators).map(|(s, v)| {
             let (p2p, http) = (v["p2p_addr"].as_str().unwrap(), v["http_addr"].as_str().unwrap());
-            json!({ "owner": owner.address(), "consensus_key": v["public_key"], "pop": crate::chain::make_pop(*s, CHAIN_ID, &owner.address(), p2p, http), "p2p_addr": p2p, "http_addr": http, "self_bond": "10000000000000", "commission_bps": 0 })
+            json!({ "owner": owner.address(), "consensus_key": v["public_key"], "pop": crate::chain::make_pop(s, CHAIN_ID, &owner.address(), p2p, http), "p2p_addr": p2p, "http_addr": http, "self_bond": "10000000000000", "commission_bps": 0 })
         }).collect();
         let g: Genesis = serde_json::from_value(json!({
             "chain_id": CHAIN_ID, "token": "FANG", "decimals": 9, "block_time_ms": 1000, "faucet": false, "created_at_ms": GENESIS_MS, "epoch_blocks": EVIDENCE_EPOCH_BLOCKS,
@@ -631,7 +631,7 @@ fn sm_build(chain: &'static str, build: Build) -> SmFixture {
         .enumerate()
         .map(|(i, u)| {
             let key_seed = [200 + i as u8; 32];
-            (hex::encode(Keys::from_seed(key_seed).public_key()), crate::chain::make_pop(key_seed, chain, &u.address(), "203.0.113.9:7071", "https://v.example"))
+            (hex::encode(Keys::from_seed(key_seed).public_key()), crate::chain::make_pop(&key_seed, chain, &u.address(), "203.0.113.9:7071", "https://v.example"))
         })
         .collect();
     let newcomer_keys: Vec<Keys> = (0..8u8).map(|i| Keys::from_seed([200 + i; 32])).collect();
@@ -1557,7 +1557,7 @@ pub fn seeds() -> Vec<(&'static str, &'static str, Vec<u8>)> {
     reg.record(1, next.clone());
     reg.record(2, next);
     let executed = reg.clone();
-    reg.sign_missing(instance(), VALIDATOR_SEED, |e| executed.set(e).cloned());
+    reg.sign_missing(instance(), &VALIDATOR_SEED, |e| executed.set(e).cloned());
     out.push(("epochs_registry", "handoff-epoch-1", serde_json::to_vec(&reg).unwrap()));
     // FUZZ-2's reproducer: a "handoff proof" for epoch 0 made `add_sig` compute `0 - 1`.
     let genesis_set = EpochRegistry::genesis(g).set(0).unwrap().clone();

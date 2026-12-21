@@ -1077,13 +1077,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let keys = Keys::from_seed([9; 32]);
         let json = dir.join("release-key.json");
-        std::fs::write(&json, serde_json::json!({ "address": keys.address(), "seed": keys.seed_hex() }).to_string()).unwrap();
+        std::fs::write(&json, serde_json::json!({ "address": keys.address(), "seed": keys.seed_hex().as_str() }).to_string()).unwrap();
         let bare = dir.join("seed.hex");
         std::fs::write(&bare, keys.seed_hex()).unwrap();
         assert_eq!(load_key(&json).unwrap().public_key(), load_key(&bare).unwrap().public_key());
         // A keygen file whose address doesn't match its seed is refused.
         let wrong = dir.join("wrong.json");
-        std::fs::write(&wrong, serde_json::json!({ "address": Keys::from_seed([1; 32]).address(), "seed": keys.seed_hex() }).to_string()).unwrap();
+        std::fs::write(&wrong, serde_json::json!({ "address": Keys::from_seed([1; 32]).address(), "seed": keys.seed_hex().as_str() }).to_string()).unwrap();
         assert!(load_key(&wrong).err().unwrap().to_string().contains("doesn't match"));
 
         let file = dir.join("checksums.txt");

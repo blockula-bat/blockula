@@ -70,7 +70,7 @@ fn genesis(params: &[(&str, u64)]) -> Genesis {
         contribution: None,
         address_prefix: "boo".into(),
         param_overrides: overrides,
-        operators: vec![Operator { owner: addr(OWNER), consensus_key: hex::encode(v3.public_key()), pop: make_pop([VALIDATORS[2]; 32], CHAIN, &addr(OWNER), P2P[2], HTTP[2]), p2p_addr: P2P[2].into(), http_addr: HTTP[2].into(), self_bond: 10 * FANG, commission_bps: 0, provider: None, asn: None, country: None, entity: None }],
+        operators: vec![Operator { owner: addr(OWNER), consensus_key: hex::encode(v3.public_key()), pop: make_pop(&[VALIDATORS[2]; 32], CHAIN, &addr(OWNER), P2P[2], HTTP[2]), p2p_addr: P2P[2].into(), http_addr: HTTP[2].into(), self_bond: 10 * FANG, commission_bps: 0, provider: None, asn: None, country: None, entity: None }],
         reserved_names: vec![],
         soul_ledger: vec![],
         features: vec![],
@@ -1990,7 +1990,7 @@ fn one_owner_key_cant_freeze_a_multisig_and_expired_proposals_go() {
     let e = t.tx_as(&k1, &alice, Action::MultisigPropose { action: Box::new(evidence) }).unwrap_err().to_string();
     assert!(e.contains(&format!("at most {MAX_MULTISIG_ACTION_BYTES} bytes")), "{e}");
     let node = keys(60);
-    let register = Action::RegisterValidator { consensus_key: hex::encode(node.public_key()), p2p_addr: "validator.example.com:30303".into(), http_addr: "https://validator.example.com".into(), bond: 10 * FANG, pop: make_pop([60; 32], CHAIN, &alice, "validator.example.com:30303", "https://validator.example.com") };
+    let register = Action::RegisterValidator { consensus_key: hex::encode(node.public_key()), p2p_addr: "validator.example.com:30303".into(), http_addr: "https://validator.example.com".into(), bond: 10 * FANG, pop: make_pop(&[60; 32], CHAIN, &alice, "validator.example.com:30303", "https://validator.example.com") };
     assert!(register.to_bytes().len() > 10 << 10);
     let id = t.st.governance.next_multisig_id;
     t.tx_as(&k1, &alice, Action::MultisigPropose { action: Box::new(register) }).unwrap();

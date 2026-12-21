@@ -1208,7 +1208,7 @@ mod tests {
         // The old keys sign whatever they're told to.
         let told = reg.clone();
         for s in &seeds[..3] {
-            reg.sign_missing(&epochs::Instance::of(&g), *s, |e| told.set(e).cloned());
+            reg.sign_missing(&epochs::Instance::of(&g), s, |e| told.set(e).cloned());
         }
         for e in 7..=10 {
             reg.record(e, keys(&evil));
@@ -1237,13 +1237,13 @@ mod tests {
         assert_eq!(v.epochs.sets.keys().copied().collect::<Vec<_>>(), vec![0], "only the genesis set: no change through epoch 10");
         let mut adopted = v.epochs.clone();
         let executed = steady(&g, 10);
-        assert!(adopted.sign_missing(&epochs::Instance::of(&g), seeds[0], |e| executed.set(e).cloned()).is_empty());
+        assert!(adopted.sign_missing(&epochs::Instance::of(&g), &seeds[0], |e| executed.set(e).cloned()).is_empty());
         // Executing on, the joiner records the epochs itself; the planted set never comes back.
         for e in 11..=50 {
             adopted.record(e, keys(&seeds));
         }
         assert_eq!(adopted.set(50), Some(&keys(&seeds)));
-        assert!(adopted.sign_missing(&epochs::Instance::of(&g), seeds[0], |e| executed.set(e).or(executed.set(10)).cloned()).is_empty());
+        assert!(adopted.sign_missing(&epochs::Instance::of(&g), &seeds[0], |e| executed.set(e).or(executed.set(10)).cloned()).is_empty());
         std::fs::remove_dir_all(root).ok();
     }
 
@@ -1265,7 +1265,7 @@ mod tests {
             assert!(reg.record(6, keys(&evil)));
             let told = reg.clone();
             for s in &seeds[..3] {
-                reg.sign_missing(&epochs::Instance::of(g), *s, |e| told.set(e).cloned());
+                reg.sign_missing(&epochs::Instance::of(g), s, |e| told.set(e).cloned());
             }
             for e in 7..=10 {
                 reg.record(e, keys(&evil));
@@ -1309,7 +1309,7 @@ mod tests {
         }
         let told = history.clone();
         for s in &seeds {
-            history.sign_missing(&at, *s, |e| told.set(e).cloned());
+            history.sign_missing(&at, s, |e| told.set(e).cloned());
         }
         assert_eq!(history.proofs[&1].len(), 4, "all four outgoing validators signed (quorum 3)");
         let honest = history.clone();
@@ -1332,7 +1332,7 @@ mod tests {
         real.record(11, keys(&seeds));
         let told = real.clone();
         for s in &seeds[1..] {
-            real.sign_missing(&at, *s, |e| told.set(e).cloned());
+            real.sign_missing(&at, s, |e| told.set(e).cloned());
         }
         assert_eq!(adopted.proven_through(), 10);
         assert_eq!(adopted.merge_sigs(&at, &real), 3);

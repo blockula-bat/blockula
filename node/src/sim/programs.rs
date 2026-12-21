@@ -1451,7 +1451,7 @@ fn a_pause_signed_by_an_owner_lands_with_a_tip() {
         u.validators[3].nonce += 1;
         until(&context, &mut watch, &vals, "the owner's funds", |vals| vals.iter().all(|v| v.chain.lock().state.account(&owner.address()).balance > bond)).await;
         let (p2p, http) = ("127.0.0.1:30600".to_string(), "127.0.0.1:30601".to_string());
-        let pop = crate::chain::make_pop(consensus_seed, &g.chain_id, &owner.address(), &p2p, &http);
+        let pop = crate::chain::make_pop(&consensus_seed, &g.chain_id, &owner.address(), &p2p, &http);
         owner.send(&vals[0], g, Action::RegisterValidator { consensus_key: hex::encode(Keys::from_seed(consensus_seed).public_key()), p2p_addr: p2p, http_addr: http, bond, pop }).unwrap();
         let in_set = |v: &Val| {
             let c = v.chain.lock();

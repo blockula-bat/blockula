@@ -392,8 +392,7 @@ pub fn run_in(cmd: ValidatorCmd, dir: &Path) -> Result<()> {
                 Some(b) => parse_fang(&b)?,
                 None => rt.block_on(get(&rpc, "/validators"))?["min_bond"].as_str().and_then(|s| s.parse().ok()).unwrap_or(g.chain_params()?.min_self_bond),
             };
-            let seed: [u8; 32] = hex::decode(std::fs::read_to_string(home.join("validator.key"))?.trim())?.try_into().map_err(|_| anyhow!("bad validator.key"))?;
-            let pop = crate::chain::make_pop(seed, &g.chain_id, &me, &addrs.p2p_addr, &addrs.http_addr);
+            let pop = keys.with_seed(|seed| crate::chain::make_pop(seed, &g.chain_id, &me, &addrs.p2p_addr, &addrs.http_addr));
             let action = Action::RegisterValidator { consensus_key: hex::encode(keys.public_key()), p2p_addr: addrs.p2p_addr, http_addr: addrs.http_addr, bond, pop };
             // The node must be on the home's chain: its genesis pins it.
             let pin = ChainPin { network: None, chain_id: Some(g.chain_id.clone()), genesis_hash: Some(crate::checkpoints::genesis_hash(&g)) };
@@ -493,13 +492,12 @@ pub fn run_in(cmd: ValidatorCmd, dir: &Path) -> Result<()> {
         ValidatorCmd::Remove(a) => admin(a, dir, |v| Action::RemoveValidator { validator: v }),
         ValidatorCmd::Pop { home, owner } => {
             let g = Genesis::load(&home.join("genesis.json"))?;
-            let seed: [u8; 32] = hex::decode(std::fs::read_to_string(home.join("validator.key"))?.trim())?.try_into().map_err(|_| anyhow!("bad validator.key"))?;
-            let keys = Keys::from_seed(seed);
+            let keys = load_seed(&home.join("validator.key"))?;
             let addrs: NodeAddrs = match g.validators.iter().find(|v| v.address == keys.address_with(&g.address_prefix)) {
                 Some(v) => NodeAddrs { p2p_addr: v.p2p_addr.clone(), http_addr: v.http_addr.clone() },
                 None => serde_json::from_slice(&std::fs::read(home.join("node.json"))?)?,
             };
-            println!("{}", serde_json::json!({ "consensus_key": hex::encode(keys.public_key()), "p2p_addr": addrs.p2p_addr, "http_addr": addrs.http_addr, "owner": owner, "pop": crate::chain::make_pop(seed, &g.chain_id, &owner, &addrs.p2p_addr, &addrs.http_addr) }));
+            println!("{}", serde_json::json!({ "consensus_key": hex::encode(keys.public_key()), "p2p_addr": addrs.p2p_addr, "http_addr": addrs.http_addr, "owner": owner, "pop": keys.with_seed(|seed| crate::chain::make_pop(seed, &g.chain_id, &owner, &addrs.p2p_addr, &addrs.http_addr)) }));
             Ok(())
         }
         ValidatorCmd::List { rpc } => {
@@ -874,10 +872,20 @@ pub enum WalletCmd {
     },
 }
 
+/// `wallet.json`, and what `blockula keygen` prints: an address and its key's seed (hex). Written
+/// with the seed borrowed from `Keys::seed_hex` (`WalletFile<&str>`), so it's never copied into a
+/// plain `String` that isn't wiped.
 #[derive(serde::Serialize, serde::Deserialize)]
-struct WalletFile {
-    address: String,
-    seed: String,
+pub(crate) struct WalletFile<Seed = String> {
+    pub(crate) address: String,
+    pub(crate) seed: Seed,
+}
+
+impl WalletFile<&str> {
+    /// The file's JSON (compact, or `pretty`), in a string that's wiped when it's dropped.
+    pub(crate) fn to_json(&self, pretty: bool) -> Result<zeroize::Zeroizing<String>> {
+        Ok(zeroize::Zeroizing::new(if pretty { serde_json::to_string_pretty(self)? } else { serde_json::to_string(self)? }))
+    }
 }
 
 pub(crate) fn wallet_keys(dir: &Path) -> Result<Keys> {
@@ -899,8 +907,9 @@ pub fn wallet(cmd: WalletCmd, dir: &Path) -> Result<()> {
             };
             std::fs::create_dir_all(dir)?;
             let keys = Keys::generate();
-            let f = WalletFile { address: keys.address_with(&prefix), seed: keys.seed_hex() };
-            write_secret(&dir.join("wallet.json"), &serde_json::to_string_pretty(&f)?)?;
+            let seed = keys.seed_hex();
+            let f = WalletFile { address: keys.address_with(&prefix), seed: seed.as_str() };
+            write_secret(&dir.join("wallet.json"), &f.to_json(true)?)?;
             println!("🧛 New wallet {}", f.address);
             println!("   key saved to {} (mode 600 — back it up; anyone with it controls the funds)", dir.join("wallet.json").display());
             println!("   {}", crate::cli_net::UNRECOVERABLE_KEY);
@@ -998,9 +1007,9 @@ pub(crate) mod tests {
         let dir = std::env::temp_dir().join(format!("blockula-keyfile-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let bare = dir.join("validator.key");
-        std::fs::write(&bare, format!("{}\n", k.seed_hex())).unwrap();
+        std::fs::write(&bare, format!("{}\n", k.seed_hex().as_str())).unwrap();
         let json = dir.join("admin.json");
-        std::fs::write(&json, serde_json::json!({ "address": k.address(), "seed": k.seed_hex() }).to_string()).unwrap();
+        std::fs::write(&json, serde_json::json!({ "address": k.address(), "seed": k.seed_hex().as_str() }).to_string()).unwrap();
         assert_eq!(load_seed(&bare).unwrap().address(), k.address());
         assert_eq!(load_seed(&json).unwrap().address(), k.address());
         std::fs::write(&json, r#"{"address":"boo1x"}"#).unwrap();

@@ -82,7 +82,7 @@ impl Setup {
             let (p2p, http) = (format!("127.0.0.1:{}", 7100 + i as u16), format!("127.0.0.1:{}", 7200 + i as u16));
             validators.push(ValidatorInfo { address: v.address(), public_key: hex::encode(v.public_key()), p2p_addr: p2p.clone(), http_addr: http.clone() });
             allocations.push(Allocation { address: o.address(), amount: bond + 1_000 * FANG, vesting: self.owner_vesting.clone(), label: None });
-            operators.push(Operator { owner: o.address(), consensus_key: hex::encode(v.public_key()), pop: crate::chain::make_pop([vseed(i); 32], CHAIN, &o.address(), &p2p, &http), p2p_addr: p2p, http_addr: http, self_bond: *bond, commission_bps: 1_000, provider: None, asn: None, country: None, entity: None });
+            operators.push(Operator { owner: o.address(), consensus_key: hex::encode(v.public_key()), pop: crate::chain::make_pop(&[vseed(i); 32], CHAIN, &o.address(), &p2p, &http), p2p_addr: p2p, http_addr: http, self_bond: *bond, commission_bps: 1_000, provider: None, asn: None, country: None, entity: None });
         }
         for (address, amount, vesting) in &self.accounts {
             allocations.push(Allocation { address: address.clone(), amount: *amount, vesting: vesting.clone(), label: Some("test".into()) });
@@ -1048,10 +1048,10 @@ fn the_set_is_the_top_stake_with_ties_by_address() {
     // A permissionless candidate with enough stake joins too, in place of the weakest member.
     let (nv, no) = (keys(50), keys(150));
     t.ok(&alice, Action::Transfer { to: no.address(), amount: 60_000 * FANG });
-    let pop = crate::chain::make_pop([50; 32], CHAIN, &no.address(), "127.0.0.1:7999", "127.0.0.1:7998");
+    let pop = crate::chain::make_pop(&[50; 32], CHAIN, &no.address(), "127.0.0.1:7999", "127.0.0.1:7998");
     let reg = Action::RegisterValidator { consensus_key: hex::encode(nv.public_key()), p2p_addr: "127.0.0.1:7999".into(), http_addr: "127.0.0.1:7998".into(), bond: 50_000 * FANG, pop: pop.clone() };
     assert!(t.fails(&no, Action::RegisterValidator { consensus_key: hex::encode(nv.public_key()), p2p_addr: "127.0.0.1:7999".into(), http_addr: "127.0.0.1:7998".into(), bond: 999 * FANG, pop: pop.clone() }).contains("at least"));
-    let bad_pop = crate::chain::make_pop([50; 32], CHAIN, &alice.address(), "127.0.0.1:7999", "127.0.0.1:7998");
+    let bad_pop = crate::chain::make_pop(&[50; 32], CHAIN, &alice.address(), "127.0.0.1:7999", "127.0.0.1:7998");
     assert!(t.fails(&no, Action::RegisterValidator { consensus_key: hex::encode(nv.public_key()), p2p_addr: "127.0.0.1:7999".into(), http_addr: "127.0.0.1:7998".into(), bond: 50_000 * FANG, pop: bad_pop }).contains("pop"));
     t.ok(&no, reg.clone());
     assert_eq!(t.st.validators[&nv.address()].status, ValidatorStatus::Candidate);
@@ -1092,7 +1092,7 @@ fn genesis_validators_without_operators_have_no_self_bond() {
 fn small_sets_take_no_newcomers_unless_an_admin_pins_one() {
     let (admin, newbie, nk) = (keys(230), keys(150), keys(50));
     let mut t = Setup { validators: vec![10_000 * FANG], accounts: vec![(admin.address(), 100 * FANG, None), (newbie.address(), 100_000 * FANG, None)], admins: vec![admin.address()], ..Default::default() }.start();
-    let pop = crate::chain::make_pop([50; 32], CHAIN, &newbie.address(), "127.0.0.1:7999", "127.0.0.1:7998");
+    let pop = crate::chain::make_pop(&[50; 32], CHAIN, &newbie.address(), "127.0.0.1:7999", "127.0.0.1:7998");
     t.ok(&newbie, Action::RegisterValidator { consensus_key: hex::encode(nk.public_key()), p2p_addr: "127.0.0.1:7999".into(), http_addr: "127.0.0.1:7998".into(), bond: 50_000 * FANG, pop });
     t.finish_epoch();
     assert_eq!(t.set(1), vec![vaddr(0)], "a set of 2 needs both to vote: no newcomer");
@@ -1207,7 +1207,7 @@ fn the_churn_limit_bounds_each_epoch() {
     for i in 0..5u8 {
         let (nv, no) = (keys(40 + i), keys(140 + i));
         t.ok(&whale, Action::Transfer { to: no.address(), amount: 100_000 * FANG });
-        let pop = crate::chain::make_pop([40 + i; 32], CHAIN, &no.address(), "127.0.0.1:7999", "127.0.0.1:7998");
+        let pop = crate::chain::make_pop(&[40 + i; 32], CHAIN, &no.address(), "127.0.0.1:7999", "127.0.0.1:7998");
         t.ok(&no, Action::RegisterValidator { consensus_key: hex::encode(nv.public_key()), p2p_addr: "127.0.0.1:7999".into(), http_addr: "127.0.0.1:7998".into(), bond: (10_000 + i as u64) * FANG, pop });
         newcomers.push(nv.address());
     }
@@ -1815,7 +1815,7 @@ fn the_bootstrap_delegation_doesnt_entrench_the_set() {
     t.finish_epoch();
     assert!(delegation_value(&t.st, &t.st.bootstrap(), &vaddr(0)) > 200_000 * FANG);
     let nk = keys(50);
-    let pop = crate::chain::make_pop([50; 32], CHAIN, &newbie.address(), "127.0.0.1:7999", "127.0.0.1:7998");
+    let pop = crate::chain::make_pop(&[50; 32], CHAIN, &newbie.address(), "127.0.0.1:7999", "127.0.0.1:7998");
     t.ok(&newbie, Action::RegisterValidator { consensus_key: hex::encode(nk.public_key()), p2p_addr: "127.0.0.1:7999".into(), http_addr: "127.0.0.1:7998".into(), bond: 20_000 * FANG, pop });
     t.finish_epoch();
     let set = t.set(t.epoch + 1);
@@ -1848,7 +1848,7 @@ fn set_commission(t: &mut T, v: &str, bps: u64) {
 fn register(t: &mut T, owner: &Keys, seed: u8, bond: u64) -> String {
     let k = keys(seed);
     let (p2p, http) = (format!("127.0.0.1:{}", 9000 + seed as u16), format!("127.0.0.1:{}", 9500 + seed as u16));
-    let pop = crate::chain::make_pop([seed; 32], CHAIN, &owner.address(), &p2p, &http);
+    let pop = crate::chain::make_pop(&[seed; 32], CHAIN, &owner.address(), &p2p, &http);
     t.ok(owner, Action::RegisterValidator { consensus_key: hex::encode(k.public_key()), p2p_addr: p2p, http_addr: http, bond, pop });
     k.address()
 }
@@ -2229,7 +2229,7 @@ fn a_consensus_key_changes_its_validators_terms_only_for_its_owner() {
     let selfish = keys(60);
     t.st.j_credit(&mut j, &selfish.address(), 1_100 * FANG);
     t.st.j_mint(&mut j, 1_100 * FANG);
-    let pop = crate::chain::make_pop([60; 32], CHAIN, &selfish.address(), "127.0.0.1:7999", "127.0.0.1:7998");
+    let pop = crate::chain::make_pop(&[60; 32], CHAIN, &selfish.address(), "127.0.0.1:7999", "127.0.0.1:7998");
     t.ok(&selfish, Action::RegisterValidator { consensus_key: hex::encode(selfish.public_key()), p2p_addr: "127.0.0.1:7999".into(), http_addr: "127.0.0.1:7998".into(), bond: 1_000 * FANG, pop });
     assert_eq!(t.st.validators[&selfish.address()].owner, selfish.address());
     for bps in [50, 100, 75] {

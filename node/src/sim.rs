@@ -333,7 +333,7 @@ fn newcomer_home(root: &std::path::Path, genesis_from: &std::path::Path, name: &
 
 fn register(g: &Genesis, keys: &Keys, nonce: u64, bond: u64, port: u16) -> Tx {
     let (p2p, http) = (format!("127.0.0.1:{port}"), format!("127.0.0.1:{}", port + 1));
-    let pop = crate::chain::make_pop(keys.seed(), &g.chain_id, &keys.address(), &p2p, &http);
+    let pop = keys.with_seed(|seed| crate::chain::make_pop(seed, &g.chain_id, &keys.address(), &p2p, &http));
     signed(g, keys, nonce, Action::RegisterValidator { consensus_key: hex::encode(keys.public_key()), p2p_addr: p2p, http_addr: http, bond, pop })
 }
 

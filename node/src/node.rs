@@ -2216,7 +2216,7 @@ mod tests {
         let mut g = Genesis::load(&homes[0].join("genesis.json")).unwrap();
         for (((v, o), l), seed) in g.validators.iter_mut().zip(&mut g.operators).zip(&listeners).zip(&seeds) {
             (v.http_addr, o.http_addr) = (addr_of(l), addr_of(l));
-            o.pop = crate::chain::make_pop(*seed, &g.chain_id, &o.owner, &o.p2p_addr, &o.http_addr);
+            o.pop = crate::chain::make_pop(seed, &g.chain_id, &o.owner, &o.p2p_addr, &o.http_addr);
         }
         for h in &homes {
             std::fs::write(h.join("genesis.json"), serde_json::to_string_pretty(&g).unwrap()).unwrap();
@@ -2246,7 +2246,7 @@ mod tests {
         let at = Instance::of(&g);
         let signed_by = |secret: [u8; 32]| {
             let mut r = truth.clone();
-            r.sign_missing(&at, secret, |e| truth.set(e).cloned());
+            r.sign_missing(&at, &secret, |e| truth.set(e).cloned());
             r
         };
         let mut genesis_nodes = truth.clone();
@@ -2342,7 +2342,7 @@ mod tests {
         let mut g = Genesis::load(&homes[0].join("genesis.json")).unwrap();
         for (((v, o), l), seed) in g.validators.iter_mut().zip(&mut g.operators).zip(&listeners).zip(&seeds) {
             (v.http_addr, o.http_addr) = (addr_of(l), addr_of(l));
-            o.pop = crate::chain::make_pop(*seed, &g.chain_id, &o.owner, &o.p2p_addr, &o.http_addr);
+            o.pop = crate::chain::make_pop(seed, &g.chain_id, &o.owner, &o.p2p_addr, &o.http_addr);
         }
         for h in &homes {
             std::fs::write(h.join("genesis.json"), serde_json::to_string_pretty(&g).unwrap()).unwrap();
@@ -2374,7 +2374,7 @@ mod tests {
         let at = Instance::of(&g);
         let signed_by = |secret: [u8; 32]| {
             let mut r = truth.clone();
-            r.sign_missing(&at, secret, |e| truth.set(e).cloned());
+            r.sign_missing(&at, &secret, |e| truth.set(e).cloned());
             r
         };
         // The genesis nodes hold their three signatures, and so does F, which synced from them;

@@ -193,8 +193,8 @@ impl EpochRegistry {
     /// but only those this node's own executed state shows: `verified(e)` is the set (sorted
     /// keys) its state holds for epoch `e`, and both sides of the change must match it. Entries a
     /// peer supplied and this node never executed are never signed (F08).
-    pub fn sign_missing(&mut self, at: &Instance, seed: [u8; 32], verified: impl Fn(u64) -> Option<Vec<String>>) -> Vec<(u64, u32, String)> {
-        let key = PrivateKey::from_seed_bytes(seed);
+    pub fn sign_missing(&mut self, at: &Instance, seed: &[u8; 32], verified: impl Fn(u64) -> Option<Vec<String>>) -> Vec<(u64, u32, String)> {
+        let key = PrivateKey::from_seed_bytes(*seed);
         let me = hex::encode(key.public_key().as_ref());
         let mut out = vec![];
         for epoch in self.changes().collect::<Vec<_>>() {
@@ -496,7 +496,7 @@ mod tests {
         let truth = reg.clone();
         let mut regs: Vec<EpochRegistry> = (0..4).map(|_| reg.clone()).collect();
         for (r, s) in regs.iter_mut().zip(&seeds) {
-            assert_eq!(r.sign_missing(&Instance::of(&g), *s, |e| truth.set(e).cloned()).len(), 1);
+            assert_eq!(r.sign_missing(&Instance::of(&g), s, |e| truth.set(e).cloned()).len(), 1);
         }
         let mut partial = reg.clone();
         partial.merge_sigs(&Instance::of(&g), &regs[0]);
@@ -547,7 +547,7 @@ mod tests {
         }
         let truth = reg.clone();
         for s in seeds {
-            reg.sign_missing(&Instance::of(g), *s, |e| truth.set(e).cloned());
+            reg.sign_missing(&Instance::of(g), s, |e| truth.set(e).cloned());
         }
         assert_eq!(reg.proven_through(), changes);
         reg
@@ -653,13 +653,13 @@ mod tests {
             k
         };
         reg.record(5, planted.clone());
-        let signed = reg.sign_missing(&Instance::of(&g), seeds[0], |e| executed.set(e).cloned());
+        let signed = reg.sign_missing(&Instance::of(&g), &seeds[0], |e| executed.set(e).cloned());
         assert_eq!(signed.iter().map(|(e, ..)| *e).collect::<Vec<_>>(), vec![1, 2, 3, 4], "not the planted change");
         assert!(!reg.proofs.contains_key(&5));
         // Nor one whose new set the state shows but not the old one (or the other way round).
         let mut half = reg.clone();
         half.proofs.clear();
-        assert!(half.sign_missing(&Instance::of(&g), seeds[0], |e| (e != 2).then(|| executed.set(e).cloned()).flatten()).iter().all(|(e, ..)| *e != 2 && *e != 3));
+        assert!(half.sign_missing(&Instance::of(&g), &seeds[0], |e| (e != 2).then(|| executed.set(e).cloned()).flatten()).iter().all(|(e, ..)| *e != 2 && *e != 3));
         // The outgoing set is in the message.
         let (a, b, new) = (&executed.sets[&0], &executed.sets[&1], &planted);
         let key = PrivateKey::from_seed_bytes(seeds[0]);
@@ -692,7 +692,7 @@ mod tests {
         // Signed for B, they verify on B and not on A.
         let truth = on_b.clone();
         for s in &seeds {
-            on_b.sign_missing(&Instance::of(&b), *s, |e| truth.set(e).cloned());
+            on_b.sign_missing(&Instance::of(&b), s, |e| truth.set(e).cloned());
         }
         assert_eq!(verify_chain(&b, &on_b, 3).unwrap(), on_b.sets[&3]);
         assert!(verify_chain(&a, &on_b, 3).is_err());

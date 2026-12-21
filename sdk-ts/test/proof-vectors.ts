@@ -4,17 +4,24 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
-import { EMPTY_HASH, NAMESPACES, checkProofResponse, decodeAccount, decodeName, keyHash, leafHash, rootOf, valueHash, verifyProof, type Proof, type ProofResponse } from "../src/index.js";
+import { EMPTY_HASH, NAMESPACES, STATE_SCHEMA_VERSION, checkProofResponse, decodeAccount, decodeName, keyHash, leafHash, rootOf, valueHash, verifyProof, type Proof, type ProofResponse } from "../src/index.js";
 
 type Rec = [number, string, string];
 interface Case { label: string; namespace: number; key: string; value: string | null; proof: Proof; valid: boolean }
 interface Section { records: Rec[]; root: string; proofs: Case[] }
 const V = JSON.parse(readFileSync(new URL("./proof-vectors.json", import.meta.url), "utf8")) as {
+  schema_version: number;
   tree_golden: { leaves: [string, string][]; root: string };
   tree: Section;
   state: Section & { alice: { balance: string; nonce: number } };
   records: { account: { value: string; balance: string; nonce: number; keys: unknown[] }; name: { value: string; name: string; owner: string; registered_at: number; expires_at: number; offered_to: string; grace_blocks: number } };
 };
+
+// The vectors were written under the state encoding the SDK's decoders read: after a schema bump
+// (node/src/state/codec.rs `SCHEMA_VERSION`), the decoders are checked and STATE_SCHEMA_VERSION
+// moves with them, or this fails.
+assert.equal(typeof V.schema_version, "number", "proof-vectors.json has no schema_version: regenerate it (node/src/state/proof_vectors.rs)");
+assert.equal(V.schema_version, STATE_SCHEMA_VERSION, `proof-vectors.json was written under state schema ${V.schema_version}, but the SDK's decoders read ${STATE_SCHEMA_VERSION} (sdk-ts/src/proof.ts STATE_SCHEMA_VERSION)`);
 
 const be32 = (i: number) => new Uint8Array([i >>> 24, (i >>> 16) & 255, (i >>> 8) & 255, i & 255]);
 const le32 = (i: number) => be32(i).reverse();
@@ -108,4 +115,4 @@ assert.throws(() => decodeName(head.slice(0, -1)), /ends early/, "a name record 
 assert.throws(() => decodeName(nameBytes.slice(0, -graceLen - 1)), /ends early/);
 assert.throws(() => decodeName(nameBytes.slice(0, -1)), /ends early/);
 assert.throws(() => decodeName(Uint8Array.from([...head, 2])), /bad offered_to tag/);
-console.log("✓ proof responses and record decoders");
+console.log(`✓ proof responses and record decoders (state schema ${STATE_SCHEMA_VERSION})`);

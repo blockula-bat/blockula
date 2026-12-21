@@ -876,7 +876,7 @@ pub fn operator_file(keys: &crypto::Keys, chain_id: &str, owner: &str, p2p_addr:
     parse_fang_amount(self_bond).context("--self-bond")?;
     Ok(OperatorFile {
         operator,
-        keys: OperatorKeys { consensus_public_key: hex::encode(keys.public_key()), consensus_address: keys.address_with(prefix), owner: owner.into(), pop: make_pop(keys.seed(), chain_id, owner, p2p_addr, http_addr) },
+        keys: OperatorKeys { consensus_public_key: hex::encode(keys.public_key()), consensus_address: keys.address_with(prefix), owner: owner.into(), pop: keys.with_seed(|seed| make_pop(seed, chain_id, owner, p2p_addr, http_addr)) },
         network: OperatorNetwork { p2p_addr: p2p_addr.into(), http_addr: http_addr.into() },
         staking: OperatorStaking { commission_bps, self_bond: self_bond.into() },
         independence,

@@ -636,7 +636,8 @@ fn main() -> Result<()> {
         Cmd::Keygen { prefix } => {
             anyhow::ensure!(crypto::is_prefix(&prefix), "prefix must be one of {:?}", crypto::KNOWN_PREFIXES);
             let k = crypto::Keys::generate();
-            println!("{}", serde_json::json!({ "address": k.address_with(&prefix), "seed": k.seed_hex() }));
+            let seed = k.seed_hex();
+            println!("{}", *validator_cli::WalletFile { address: k.address_with(&prefix), seed: seed.as_str() }.to_json(false)?);
             Ok(())
         }
     }

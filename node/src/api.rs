@@ -4374,7 +4374,7 @@ mod http_tests {
     /// A transfer from the validator's genesis-funded account, valid on a node at height 0.
     fn genesis_transfer(validator: &Node, nonce: u64, amount: u64) -> Tx {
         let c = validator.chain.lock();
-        let keys = crate::crypto::Keys::from_seed(c.keys.as_ref().unwrap().seed());
+        let keys = c.keys.as_ref().unwrap().clone_keys();
         let to = crate::crypto::Keys::from_seed([88; 32]).address();
         let mut tx = Tx { chain_id: c.genesis.chain_id.clone(), genesis_hash: c.genesis_hash.clone(), from: keys.address(), nonce, fee: 0, tip: 0, valid_until: 100, action: Action::Transfer { to, amount }, memo: String::new(), public_key: hex::encode(keys.public_key()), signature: "00".repeat(crate::crypto::SIGNATURE_LEN) };
         tx.fee = crate::econ::max_fee(&c.state, tx.size());

@@ -1216,7 +1216,7 @@ mod tests {
         // Bonding locked tokens is fine: the self-bond stays covered by the lock.
         let free0 = free(&t.c.state, &fa, t.now());
         let (p2p, http) = ("1.2.3.4:5", "1.2.3.4:6");
-        let pop = make_pop(node.seed(), CHAIN_ID, &fa, p2p, http);
+        let pop = node.with_seed(|seed| make_pop(seed, CHAIN_ID, &fa, p2p, http));
         let reg = t.ok(&f, Action::RegisterValidator { consensus_key: hex::encode(node.public_key()), p2p_addr: p2p.into(), http_addr: http.into(), bond: 100 * FANG, pop });
         assert_eq!(crate::staking::holdings(&t.c.state, &fa), (100 * FANG, 0));
         assert_eq!(free(&t.c.state, &fa, t.now()), free0 - base_fee(&t.c.state, t.c.height(), reg.size()) as i128, "the bond came out of locked tokens");

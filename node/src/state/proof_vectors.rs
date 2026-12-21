@@ -6,15 +6,21 @@
 //! - `state`: every record of `tests::golden_encodings`' state, its root, and proofs for an
 //!   account, a scalar and an absent account;
 //! - `records`: an account with keys and a name record (with its expiry), encoded by the node,
-//!   with what the SDK's decoders must read from them.
+//!   with what the SDK's decoders must read from them;
+//! - `schema_version`: the [`SCHEMA_VERSION`](super::codec::SCHEMA_VERSION) the state and record
+//!   sections were written under, which the SDK test holds to the version its decoders read
+//!   (`STATE_SCHEMA_VERSION` in `sdk-ts/src/proof.ts`).
 //!
-//! The tree sections depend only on the tree format (a consensus rule), so they must match a
-//! fresh generation exactly. The state and record sections follow the state encoding, which
-//! changes whenever a module adds a record type or a scalar; for those this test checks the file
-//! against the node's tree code (roots and proofs) and only reports that it's out of date.
-//! Regenerate with `cargo test --manifest-path node/Cargo.toml state::proof_vectors::write -- --ignored`.
+//! The tree sections depend only on the tree format (a consensus rule); the state and record
+//! sections follow the state encoding, which changes whenever a module adds a record type or a
+//! scalar. Every section must match a fresh generation exactly: any drift fails
+//! `proof_vectors_match_the_node`, so the SDK's checks never run against vectors the node no longer
+//! writes. After a deliberate change (a `SCHEMA_VERSION` bump, a new record), regenerate with
+//! `cargo test --manifest-path node/Cargo.toml state::proof_vectors::write -- --ignored`, then run
+//! `npm run test:vectors -w @blockula/sdk` (and move the SDK's `STATE_SCHEMA_VERSION` once its
+//! decoders read the new encoding).
 
-use super::codec::encode;
+use super::codec::{encode, SCHEMA_VERSION};
 use super::tree::{key_hash, root_of, value_hash, verify, Proof, Smt};
 use super::*;
 use crate::chain::{Account, KeyRecord, NameRecord};
@@ -123,6 +129,7 @@ fn records() -> Value {
 fn vectors() -> Value {
     json!({
         "description": "State proof vectors (node/src/state/proof_vectors.rs) for the SDK's light-client checks (sdk-ts/src/proof.ts, a port of node/src/state/tree.rs). Records are [namespace, key hex, value hex]; proofs are /api/proof's `proof` field. Regenerate: cargo test --manifest-path node/Cargo.toml state::proof_vectors::write -- --ignored",
+        "schema_version": SCHEMA_VERSION,
         "tree_golden": tree_golden(),
         "tree": tree(),
         "state": state(),
@@ -158,11 +165,14 @@ fn proof_vectors_match_the_node() {
     assert_eq!(file["tree"], fresh["tree"], "the tree format changed (a consensus change): {regen}");
     check_section(&file["tree"], "tree");
     check_section(&file["state"], "state");
+    assert_eq!(file["schema_version"], fresh["schema_version"], "SCHEMA_VERSION changed since sdk-ts/test/proof-vectors.json was written: {regen}");
+    // Stale state or record vectors fail too: the SDK would otherwise go on checking its proofs
+    // and decoders against records the node no longer writes. (`assert!`, not `assert_eq!`: a
+    // section's full JSON twice would bury the message.)
     for section in ["state", "records"] {
-        if file[section] != fresh[section] {
-            eprintln!("note: the state encoding changed since sdk-ts/test/proof-vectors.json's `{section}` section was written; {regen}");
-        }
+        assert!(file[section] == fresh[section], "the state encoding changed since sdk-ts/test/proof-vectors.json's `{section}` section was written: {regen}");
     }
+    assert!(file == fresh, "sdk-ts/test/proof-vectors.json isn't what the node writes now: {regen}");
 }
 
 #[test]

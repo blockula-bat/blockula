@@ -254,6 +254,14 @@ class Reader {
   }
 }
 
+/**
+ * The state encoding (node/src/state/codec.rs `SCHEMA_VERSION`) the record decoders here
+ * (`decodeAccount`, `decodeName`) were checked against. test/proof-vectors.ts fails while the
+ * node's vectors were written under another one: check the decoders against the new encoding,
+ * then move this with it.
+ */
+export const STATE_SCHEMA_VERSION = 9;
+
 /** One key on an account, as proven. */
 export interface ProvenKey {
   key_id: string;

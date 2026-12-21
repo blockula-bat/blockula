@@ -124,7 +124,7 @@ impl Recorder {
     /// [`Recorder::tx_from`], adjusted by `f` before it's priced and signed. A tx whose nonce `f`
     /// sets doesn't use one of the block's.
     pub fn tx_with(&mut self, signer: &str, from: &str, action: Action, f: impl FnOnce(&mut Tx)) -> Tx {
-        let keys = Keys::from_seed(self.key(signer).seed());
+        let keys = self.key(signer).clone_keys();
         let next = self.next();
         let nonce = self.c.state.account(from).nonce + self.used.get(from).copied().unwrap_or(0);
         let mut tx = Tx { chain_id: self.c.genesis.chain_id.clone(), genesis_hash: self.c.genesis_hash.clone(), from: from.to_string(), nonce, fee: 0, tip: 0, valid_until: next + VALIDITY, action, memo: String::new(), public_key: hex::encode(keys.public_key()), signature: "00".repeat(crate::crypto::SIGNATURE_LEN) };
@@ -299,7 +299,7 @@ pub(super) fn validator(chain_id: &str, name: &str, owner: &str, self_bond: u64)
     let prefix = crate::crypto::parse_address(owner).map(|(p, _)| p.to_string()).unwrap();
     let (p2p, http) = (format!("{name}.replay.invalid:7071"), format!("https://{name}.replay.invalid"));
     let info = crate::chain::ValidatorInfo { address: k.address_with(&prefix), public_key: hex::encode(k.public_key()), p2p_addr: p2p.clone(), http_addr: http.clone() };
-    let pop = crate::chain::make_pop(seed(name), chain_id, owner, &p2p, &http);
+    let pop = crate::chain::make_pop(&seed(name), chain_id, owner, &p2p, &http);
     let op = crate::chain::Operator { owner: owner.into(), consensus_key: info.public_key.clone(), pop, p2p_addr: p2p, http_addr: http, self_bond: self_bond * FANG, commission_bps: 500, provider: None, asn: None, country: None, entity: None };
     (info, op)
 }
@@ -572,7 +572,7 @@ pub(super) fn record_open() -> Recorder {
     let (o2, v2, v3, v4) = (a(&r, "o2"), a(&r, "v2"), a(&r, "v3"), a(&r, "v4"));
     let register = |r: &mut Recorder, owner: &str, v: &str, bond: u64, pop_for: Option<&str>| {
         let (p2p, http) = (format!("{v}.replay.invalid:7071"), format!("https://{v}.replay.invalid"));
-        let pop = crate::chain::make_pop(seed(v), OPEN, &r.addr(pop_for.unwrap_or(owner)), &p2p, &http);
+        let pop = crate::chain::make_pop(&seed(v), OPEN, &r.addr(pop_for.unwrap_or(owner)), &p2p, &http);
         let consensus_key = hex::encode(r.key(v).public_key());
         r.tx(owner, Action::RegisterValidator { consensus_key, p2p_addr: p2p, http_addr: http, bond: bond * FANG, pop })
     };
@@ -1152,7 +1152,7 @@ pub(super) fn record_season0() -> Recorder {
     r.block(txs);
     // The admin pins a validator into the set, then removes it.
     let (p2p, http) = ("s1.replay.invalid:7071".to_string(), "https://s1.replay.invalid".to_string());
-    let pop = crate::chain::make_pop(seed("s1"), SEASON0, &a(&r, "o1"), &p2p, &http);
+    let pop = crate::chain::make_pop(&seed("s1"), SEASON0, &a(&r, "o1"), &p2p, &http);
     let consensus_key = hex::encode(r.key("s1").public_key());
     let txs = vec![(r.tx("o1", Action::RegisterValidator { consensus_key, p2p_addr: p2p, http_addr: http, bond: 2_000 * FANG, pop }), Applied)];
     r.block(txs);
